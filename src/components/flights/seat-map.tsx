@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import { useFlightSeatMap } from '@/hooks/use-flights';
-import { Button } from '@/components/ui/button';
 import { formatCurrency } from '@/lib/currency';
 import { Plane, Info, CheckCircle2, XCircle } from 'lucide-react';
 
@@ -26,12 +25,24 @@ export function SeatMap({ offerToken, currencyCode = 'USD', onSelectSeat }: Seat
     }
 
     if (error || !seatMapData?.status) {
+        if (seatMapData?.unsupported) {
+            return (
+                <div className="text-center py-12 px-6 bg-slate-50 dark:bg-slate-800/60 rounded-3xl border border-slate-200 dark:border-slate-700">
+                    <Info className="w-10 h-10 text-brand-primary mx-auto mb-3" />
+                    <h4 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-1">Seat selection at check-in</h4>
+                    <p className="text-sm text-slate-600 dark:text-slate-300 max-w-sm mx-auto">
+                        {seatMapData.message || 'Interactive seat maps are handled directly by the airline at check-in. You can continue booking this flight.'}
+                    </p>
+                </div>
+            );
+        }
+
         return (
-            <div className="text-center py-12 bg-red-50 rounded-3xl border border-red-100">
+            <div className="text-center py-12 bg-red-50 dark:bg-red-950/30 rounded-3xl border border-red-100 dark:border-red-900/40">
                 <XCircle className="w-10 h-10 text-red-400 mx-auto mb-3" />
-                <h4 className="text-lg font-bold text-gray-900 mb-1">Seat map unavailable</h4>
-                <p className="text-sm text-gray-500 max-w-xs mx-auto">
-                    We couldn't load the seat map for this flight. You can still proceed with the booking.
+                <h4 className="text-lg font-bold text-gray-900 dark:text-slate-100 mb-1">Seat map unavailable</h4>
+                <p className="text-sm text-gray-500 dark:text-slate-400 max-w-xs mx-auto">
+                    We couldn&apos;t load the seat map for this flight. You can still proceed with the booking.
                 </p>
             </div>
         );
@@ -123,7 +134,7 @@ export function SeatMap({ offerToken, currencyCode = 'USD', onSelectSeat }: Seat
                                                 >
                                                     {isAvailable && !isSelected && (
                                                         <div className="absolute -top-12 left-1/2 -translate-x-1/2 bg-brand-dark text-white text-[10px] font-bold px-2 py-1 rounded opacity-0 group-hover/seat:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-20">
-                                                            {formatCurrency(seat.priceBreakdown.total.units)}
+                                                            {formatCurrency(seat.priceBreakdown.total.units, seat.priceBreakdown.total.currencyCode || currencyCode)}
                                                         </div>
                                                     )}
                                                     <div className={`w-6 h-7 rounded-t-md border-t-2 ${isSelected ? 'border-white/40' : 'border-gray-100'}`}></div>

@@ -12,27 +12,15 @@ interface FlightRouteSelectProps {
   onChangeTo: (code: string) => void;
   onSelectFrom?: (location: any) => void;
   onSelectTo?: (location: any) => void;
+  onSwap?: () => void;
   className?: string;
 }
 
-const PRESETS = [
-  { label: 'ADD ⇄ DXB', from: 'ADD.AIRPORT', to: 'DXB.AIRPORT' },
-  { label: 'ADD ⇄ LHR', from: 'ADD.AIRPORT', to: 'LHR.AIRPORT' },
-  { label: 'ADD ⇄ FRA', from: 'ADD.AIRPORT', to: 'FRA.AIRPORT' },
-  { label: 'ADD ⇄ IST', from: 'ADD.AIRPORT', to: 'IST.AIRPORT' },
-  { label: 'ADD ⇄ JFK', from: 'ADD.AIRPORT', to: 'JFK.AIRPORT' },
-  { label: 'ADD ⇄ YYZ', from: 'ADD.AIRPORT', to: 'YYZ.AIRPORT' },
-  { label: 'ADD ⇄ DOH', from: 'ADD.AIRPORT', to: 'DOH.AIRPORT' },
-  { label: 'ADD ⇄ CDG', from: 'ADD.AIRPORT', to: 'CDG.AIRPORT' },
-];
-
-export function FlightRouteSelect({ fromCode, toCode, onChangeFrom, onChangeTo, onSelectFrom, onSelectTo, className }: FlightRouteSelectProps) {
+export function FlightRouteSelect({ fromCode, toCode, onChangeFrom, onChangeTo, onSelectFrom, onSelectTo, onSwap, className }: FlightRouteSelectProps) {
   const swap = () => {
     onChangeFrom(toCode);
     onChangeTo(fromCode);
-    // Note: We can't easily swap IDs here without tracking them internally or passing them in.
-    // Ideally the parent handles the swap if it tracks IDs.
-    // For now, this just swaps the text which is the historical behavior.
+    onSwap?.();
   };
 
   return (

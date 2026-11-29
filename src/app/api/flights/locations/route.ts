@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server';
-import { API_CONFIG, API_ENDPOINTS, getApiHeaders } from '@/lib/api-config';
 import axios from 'axios';
+import { API_CONFIG, API_ENDPOINTS, getApiHeaders, rapidApiMissingResponse } from '@/lib/api-config';
+import { normalizeFlightLocations } from '@/lib/flights/booking-com-v1';
+
+import type { LocationSuggestion } from '@/types/api';
 
 // Simple in-memory cache (server runtime)
-const cache = new Map<string, { data: any; ts: number }>();
+const cache = new Map<string, { data: LocationSuggestion[]; ts: number }>();
 const CACHE_TTL_MS = 1000 * 60 * 5; // 5 minutes
 
-// Curated fallback for Ethiopian diaspora routes
+// Curated fallback for Ethiopian diaspora routes if upstream rate-limits or errors
 const FALLBACK_PRESETS = [
     { type: 'AIRPORT', name: 'Addis Ababa Bole International Airport', short_code: 'ADD', code: 'ADD.AIRPORT', cityName: 'Addis Ababa', countryName: 'Ethiopia' },
     { type: 'AIRPORT', name: 'Dubai International Airport', short_code: 'DXB', code: 'DXB.AIRPORT', cityName: 'Dubai', countryName: 'United Arab Emirates' },
@@ -21,7 +24,7 @@ const FALLBACK_PRESETS = [
 
 export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
-    const name = searchParams.get('name');
+    const name = searchParams.get('name')?.trim();
 
     if (!name) {
         return NextResponse.json({ error: 'Location name is required' }, { status: 400 });
@@ -34,43 +37,50 @@ export async function GET(request: Request) {
         return NextResponse.json(cached.data);
     }
 
+    const missingKey = rapidApiMissingResponse('Flight locations');
+    if (missingKey) return missingKey;
+
     try {
-        const options = {
-            method: 'GET',
-            url: `${API_CONFIG.FLIGHTS_BASE_URL}${API_ENDPOINTS.FLIGHTS.LOCATIONS}`,
+        const url = `${API_CONFIG.FLIGHTS_BASE_URL}${API_ENDPOINTS.FLIGHTS.LOCATIONS}`;
+        const response = await axios.get(url, {
             params: {
-                query: name,
+                name,
+                locale: 'en-gb',
             },
             headers: getApiHeaders(API_CONFIG.FLIGHTS_HOST),
-        } as const;
+            timeout: 12_000,
+        });
 
-        const response = await axios.request(options);
-        // The new API returns { status: true, message: "Success", data: [...] }
-        const items = Array.isArray(response.data?.data) ? response.data.data : [];
-        cache.set(key, { data: items, ts: now });
+        const items = normalizeFlightLocations(response.data);
+        if (items.length > 0) {
+            cache.set(key, { data: items, ts: now });
+        }
         return NextResponse.json(items);
-    } catch (error: any) {
-        const status = error?.response?.status;
-        console.error('Error fetching flight locations:', status, error?.message);
+    } catch (error: unknown) {
+        const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+        const message = error instanceof Error ? error.message : 'Unknown error';
+        console.error('Error fetching flight locations:', status, message);
 
-        // On rate limit or upstream error, serve a filtered curated fallback matching the query.
-        const q = name.toLowerCase();
-        // Exact code match first
+        const q = key;
         const exact = FALLBACK_PRESETS.find(
-            (i) => i.code?.toLowerCase() === q || i.short_code?.toLowerCase() === q
+            (i) => i.code?.toLowerCase() === q || i.short_code?.toLowerCase() === q,
         );
         if (exact) {
             return NextResponse.json([exact]);
         }
         const fallback = FALLBACK_PRESETS.filter(
-            (i) => i.name.toLowerCase().includes(q)
-                || i.short_code.toLowerCase().includes(q)
-                || i.cityName.toLowerCase().includes(q)
-                || i.code?.toLowerCase().includes(q)
+            (i) =>
+                i.name.toLowerCase().includes(q) ||
+                i.short_code.toLowerCase().includes(q) ||
+                i.cityName.toLowerCase().includes(q) ||
+                i.code?.toLowerCase().includes(q),
         );
         if (fallback.length > 0) {
             return NextResponse.json(fallback);
         }
-        return NextResponse.json({ error: 'Failed to fetch locations', details: error?.message }, { status: 500 });
+        return NextResponse.json(
+            { error: 'Failed to fetch locations', details: message },
+            { status: 502 },
+        );
     }
 }

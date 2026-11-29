@@ -22,7 +22,6 @@ import { Button } from '@/components/ui/button';
 import { LocationInput } from '@/components/search/location-input';
 import { CabinClass, TravelerCabinSelector } from '@/components/search/traveler-cabin-selector';
 import { GuestSelector } from '@/components/search/guest-selector';
-import { FlightRouteSelect } from '@/components/search/flight-route-select';
 import { useRouter } from 'next/navigation';
 import { Popover } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
@@ -201,11 +200,7 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
     children: 0,
     cabinClass: 'ECONOMY' as CabinClass,
   });
-  const [flightType, setFlightType] = useState<'ROUNDTRIP' | 'ONEWAY' | 'MULTISTOP'>('ROUNDTRIP');
-  const [segments, setSegments] = useState<{ from: string; to: string; date: string }[]>([
-    { from: 'ADD.AIRPORT', to: 'JFK.AIRPORT', date: formatDateLocal(new Date(Date.now() + 86400000)) },
-    { from: 'JFK.AIRPORT', to: '', date: formatDateLocal(new Date(Date.now() + 172800000)) },
-  ]);
+  const [flightType, setFlightType] = useState<'ROUNDTRIP' | 'ONEWAY'>('ROUNDTRIP');
   const [orderBy] = useState<'BEST' | 'CHEAPEST' | 'FASTEST'>('BEST');
   const [flightDatesOpen, setFlightDatesOpen] = useState(false);
 
@@ -253,16 +248,12 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
     setIsSearching(true);
     if (activeTab === 'flights') {
       const params = new URLSearchParams();
-      if (flightType === 'MULTISTOP') {
-        params.append('segments', JSON.stringify(segments));
-      } else {
-        if (flightFromId) params.append('fromId', flightFromId);
-        if (flightToId) params.append('toId', flightToId);
-        if (flightFromCode) params.append('fromCode', flightFromCode);
-        if (flightToCode) params.append('toCode', flightToCode);
-        if (flightDate) params.append('departDate', flightDate);
-        if (flightType === 'ROUNDTRIP' && flightReturnDate) params.append('returnDate', flightReturnDate);
-      }
+      if (flightFromId) params.append('fromId', flightFromId);
+      if (flightToId) params.append('toId', flightToId);
+      if (flightFromCode) params.append('fromCode', flightFromCode);
+      if (flightToCode) params.append('toCode', flightToCode);
+      if (flightDate) params.append('departDate', flightDate);
+      if (flightType === 'ROUNDTRIP' && flightReturnDate) params.append('returnDate', flightReturnDate);
       params.append('flightType', flightType);
       params.append('cabinClass', trav.cabinClass);
       params.append('orderBy', orderBy);
@@ -341,7 +332,7 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
               role="group"
               aria-label="Trip type"
             >
-              {(['ROUNDTRIP', 'ONEWAY', 'MULTISTOP'] as const).map((type) => (
+              {(['ROUNDTRIP', 'ONEWAY'] as const).map((type) => (
                 <button
                   key={type}
                   type="button"
@@ -354,113 +345,12 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
                       : 'text-gray-600 dark:text-slate-300 hover:text-brand-primary',
                   )}
                 >
-                  {type === 'ROUNDTRIP' ? 'Round trip' : type === 'ONEWAY' ? 'One way' : 'Multi-city'}
+                  {type === 'ROUNDTRIP' ? 'Round trip' : 'One way'}
                 </button>
               ))}
             </div>
 
-            {flightType === 'MULTISTOP' ? (
-              <div className="space-y-3">
-                {segments.map((segment, index) => (
-                  <div
-                    key={index}
-                    className="flex flex-col md:flex-row items-stretch md:items-end gap-3 p-3 rounded-xl border border-gray-100 dark:border-slate-700 bg-gray-50/40 dark:bg-slate-800/30"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <FlightRouteSelect
-                        fromCode={segment.from}
-                        toCode={segment.to}
-                        onChangeFrom={(val) => {
-                          const next = [...segments];
-                          next[index].from = val;
-                          setSegments(next);
-                        }}
-                        onChangeTo={(val) => {
-                          const next = [...segments];
-                          next[index].to = val;
-                          setSegments(next);
-                        }}
-                      />
-                    </div>
-                    <div className="w-full md:w-48 shrink-0">
-                      <Popover
-                        align="center"
-                        trigger={
-                          <div className="w-full">
-                            <label className={FIELD_LABEL}>Date</label>
-                            <div className={FIELD_TRIGGER}>
-                              <CalendarIcon className={FIELD_ICON} aria-hidden />
-                              <span className={FIELD_VALUE}>
-                                {segment.date ? formatDateEnglishStr(segment.date) : 'Select date'}
-                              </span>
-                            </div>
-                          </div>
-                        }
-                        content={
-                          <div className="p-1">
-                            <Calendar
-                              selected={segment.date ? parseDateLocal(segment.date) : undefined}
-                              onSelect={(date) => {
-                                const next = [...segments];
-                                next[index].date = formatDateLocal(date);
-                                setSegments(next);
-                              }}
-                              minDate={
-                                index > 0 && segments[index - 1].date
-                                  ? parseDateLocal(segments[index - 1].date)
-                                  : new Date()
-                              }
-                            />
-                          </div>
-                        }
-                      />
-                    </div>
-                    {segments.length > 2 && (
-                      <button
-                        type="button"
-                        className="h-[52px] w-11 flex items-center justify-center text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl transition-colors shrink-0"
-                        onClick={() => setSegments(segments.filter((_, i) => i !== index))}
-                        aria-label="Remove flight"
-                      >
-                        ×
-                      </button>
-                    )}
-                  </div>
-                ))}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      if (segments.length < 5) {
-                        setSegments([
-                          ...segments,
-                          {
-                            from: segments[segments.length - 1].to,
-                            to: '',
-                            date: formatDateLocal(
-                              new Date(parseDateLocal(segments[segments.length - 1].date).getTime() + 86400000),
-                            ),
-                          },
-                        ]);
-                      }
-                    }}
-                    className="rounded-xl border-dashed border-2 h-[52px] px-6 text-xs"
-                    disabled={segments.length >= 5}
-                  >
-                    + Add flight
-                  </Button>
-                  <div className="flex flex-col sm:flex-row gap-3 sm:items-end flex-1 sm:justify-end">
-                    <div className="w-full sm:w-64">
-                      <label className={FIELD_LABEL}>Travelers & class</label>
-                      <TravelerCabinSelector value={trav} onChange={setTrav} />
-                    </div>
-                    {searchButton}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
+            <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
                 <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
                   <div className="sm:col-span-1 lg:col-span-3 relative">
                     <LocationInput
@@ -521,7 +411,6 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
                 </div>
                 {searchButton}
               </div>
-            )}
           </div>
         );
 

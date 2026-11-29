@@ -275,7 +275,7 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
                                 <div className="bg-brand-gray p-5 rounded-2xl border border-gray-100">
                                     <h3 className="font-bold text-brand-dark text-lg mb-1">{serviceName}</h3>
                                     <p className="text-brand-primary font-extrabold text-2xl">
-                                        {formatCurrency(price)}
+                                        {formatCurrency(price, flightData?.price?.currency || 'USD')}
                                     </p>
                                     {flightData && (
                                         <div className="mt-2 text-xs text-gray-500">

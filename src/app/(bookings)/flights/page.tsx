@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useState, Suspense } from 'react';
-import { Plane, Calendar as CalendarIcon, Search } from 'lucide-react';
+import { Plane, Calendar as CalendarIcon, Search, SlidersHorizontal, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { LocationInput } from '@/components/search/location-input';
+import { FlightFilters } from '@/components/flights/flight-filters';
 // Travelers & Cabin selector
 import { TravelerCabinSelector, TravelerState } from '@/components/search/traveler-cabin-selector';
 import { Calendar } from '@/components/ui/calendar';
@@ -67,30 +67,14 @@ function FlightsPageContent() {
     const qpTo = search.get('toId') || search.get('toCode') || 'JFK.AIRPORT';
     const qpDepart = search.get('departureDate') || search.get('departDate') || formatDateLocal(new Date(Date.now() + 86400000));
     const qpReturn = search.get('returnDate') || '';
-    const qpFlightType = (search.get('flightType') as 'ROUNDTRIP' | 'ONEWAY' | 'MULTISTOP') || (qpReturn ? 'ROUNDTRIP' : 'ONEWAY');
+    const qpRawFlightType = (search.get('flightType') || '').toUpperCase();
+    const qpFlightType: 'ROUNDTRIP' | 'ONEWAY' =
+        qpRawFlightType === 'ROUNDTRIP' || (!qpRawFlightType && Boolean(qpReturn)) ? 'ROUNDTRIP' : 'ONEWAY';
     const qpCabin = (search.get('cabinClass') as TravelerState['cabinClass']) || 'ECONOMY';
     const qpAdults = Number(search.get('adults') || '1') || 1;
     const qpChildren = Number(search.get('children') || '0') || 0;
     const qpOrderBy = search.get('orderBy') || 'BEST';
     const qpCurrency = search.get('currency') || 'USD';
-
-    // Multi-stop segments state from URL
-    const qpSegmentsRaw = search.get('segments');
-    const getInitialSegments = () => {
-        if (qpSegmentsRaw) {
-            try {
-                return JSON.parse(qpSegmentsRaw);
-            } catch (e) {
-                console.error('Failed to parse segments from URL', e);
-            }
-        }
-        return [
-            { from: qpFrom, to: qpTo, date: qpDepart },
-            { from: qpTo, to: '', date: formatDateLocal(new Date(Date.now() + 172800000)) }
-        ];
-    };
-
-    const [segments, setSegments] = useState<{ from: string; to: string; date: string }[]>(getInitialSegments());
 
     // Search State (UI strings)
     const [fromCode, setFromCode] = useState(getLocationName(qpFrom));
@@ -107,9 +91,12 @@ function FlightsPageContent() {
 
     const ethiopianAirports = ['ADD.AIRPORT', 'BJR.AIRPORT', 'DIR.AIRPORT', 'GDQ.AIRPORT', 'JIM.AIRPORT', 'MQX.AIRPORT'];
     const isLocal = ethiopianAirports.includes(fromId) && ethiopianAirports.includes(toId);
-    const [flightType, setFlightType] = useState<'ROUNDTRIP' | 'ONEWAY' | 'MULTISTOP'>(qpFlightType);
-    const [flightReturnDate, setFlightReturnDate] = useState<string>(qpReturn);
+    const [flightType, setFlightType] = useState<'ROUNDTRIP' | 'ONEWAY'>(qpFlightType);
+    const [flightReturnDate, setFlightReturnDate] = useState<string>(
+        qpReturn || (qpFlightType === 'ROUNDTRIP' ? formatDateLocal(new Date(parseDateLocal(qpDepart).getTime() + 86400000)) : ''),
+    );
     const [hasSearched, setHasSearched] = useState<boolean>(true);
+    const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
 
     // Query Params State (only update on search click)
     const [searchParams, setSearchParams] = useState({
@@ -122,33 +109,49 @@ function FlightsPageContent() {
         adults: qpAdults,
         children: qpChildren,
         orderBy: qpOrderBy,
-        segments: qpFlightType === 'MULTISTOP' ? segments : undefined,
+        page: 0,
         stops: undefined as string | undefined,
         priceRange: undefined as string | undefined,
         airlines: undefined as string | undefined,
         currency: qpCurrency,
     });
 
-    const { data: flightsData, isLoading, error } = useFlights({
+    const { data: flightsData, isLoading, isFetching, error, refetch: refetchFlights } = useFlights({
         fromCode: searchParams.fromCode,
         toCode: searchParams.toCode,
         departDate: searchParams.departDate,
         returnDate: searchParams.returnDate,
         flightType: searchParams.flightType,
         cabinClass: searchParams.cabinClass,
+        orderBy: searchParams.orderBy,
         adults: searchParams.adults,
         children: searchParams.children,
-        segments: searchParams.segments,
+        page: searchParams.page,
         numberOfStops: searchParams.stops as any,
+        airlines: searchParams.airlines,
         currency: searchParams.currency,
     });
     const flights = flightsData?.flights || [];
+    const totalFlights = flightsData?.total ?? flights.length;
+    const hasNextPage = Boolean(flightsData?.hasNextPage);
+    const PAGE_SIZE = 15;
+    const estimatedPages = Math.max(1, Math.ceil(totalFlights / PAGE_SIZE));
+    const totalPages = Math.max(estimatedPages, searchParams.page + (hasNextPage ? 2 : 1));
+    const activeFilterCount =
+        (searchParams.stops && searchParams.stops !== 'all' ? 1 : 0) +
+        (searchParams.airlines ? 1 : 0);
 
     // Flight detail state
     const [detailKey, setDetailKey] = useState<string | undefined>(undefined);
     const [isDetailOpen, setIsDetailOpen] = useState(false);
     const [showSeatMap, setShowSeatMap] = useState(false);
-    const { data: flightDetail, isLoading: isDetailLoading } = useFlightDetail(detailKey);
+    const {
+        data: flightDetail,
+        isLoading: isDetailLoading,
+        error: detailError,
+    } = useFlightDetail(detailKey, searchParams.currency);
+    const isDetailExpired =
+        (detailError as (Error & { code?: string }) | null)?.code === 'FLIGHT_OFFER_EXPIRED';
 
     const { user } = useAuth();
     const router = useRouter();
@@ -158,17 +161,22 @@ function FlightsPageContent() {
             toast.error(t('flightSearch.toastFillFields'));
             return;
         }
+        let effectiveReturn = flightReturnDate;
+        if (flightType === 'ROUNDTRIP' && !effectiveReturn) {
+            effectiveReturn = formatDateLocal(new Date(parseDateLocal(departDate).getTime() + 86400000));
+            setFlightReturnDate(effectiveReturn);
+        }
         setSearchParams({
             fromCode: fromId, // Use ID
             toCode: toId,     // Use ID
             departDate: parseDateLocal(departDate),
-            returnDate: flightReturnDate ? parseDateLocal(flightReturnDate) : undefined,
+            returnDate: flightType === 'ROUNDTRIP' && effectiveReturn ? parseDateLocal(effectiveReturn) : undefined,
             flightType,
             cabinClass: trav.cabinClass,
             adults: trav.adults || 1,
             children: trav.children || 0,
-            orderBy: qpOrderBy,
-            segments: flightType === 'MULTISTOP' ? segments : undefined,
+            orderBy: searchParams.orderBy || qpOrderBy,
+            page: 0,
             stops: undefined,
             priceRange: undefined,
             airlines: undefined,
@@ -178,7 +186,19 @@ function FlightsPageContent() {
     };
 
     const handleFilterChange = (key: string, value: any) => {
-        setSearchParams(prev => ({ ...prev, [key]: value }));
+        setSearchParams(prev => ({ ...prev, [key]: value, page: 0 }));
+    };
+
+    const handleClearAllFilters = () => {
+        setSearchParams(prev => ({ ...prev, stops: undefined, airlines: undefined, page: 0 }));
+    };
+
+    const handlePageChange = (nextPage: number) => {
+        const clamped = Math.max(0, nextPage);
+        setSearchParams(prev => ({ ...prev, page: clamped }));
+        if (typeof document !== 'undefined') {
+            document.getElementById('flight-results-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
     };
 
     const handleBook = (flight: any) => {
@@ -243,7 +263,12 @@ function FlightsPageContent() {
                                     <div className="inline-flex rounded-xl bg-gray-100 dark:bg-slate-800 p-1">
                                         <button
                                             type="button"
-                                            onClick={() => setFlightType('ROUNDTRIP')}
+                                            onClick={() => {
+                                                setFlightType('ROUNDTRIP');
+                                                if (!flightReturnDate && departDate) {
+                                                    setFlightReturnDate(formatDateLocal(new Date(parseDateLocal(departDate).getTime() + 86400000)));
+                                                }
+                                            }}
                                             className={`px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors ${flightType === 'ROUNDTRIP' ? 'bg-white dark:bg-slate-900 text-teal-600 shadow-sm' : 'text-gray-700 dark:text-slate-300 hover:text-teal-600'}`}
                                         >
                                             {t('flightSearch.tripRound')}
@@ -255,101 +280,10 @@ function FlightsPageContent() {
                                         >
                                             {t('flightSearch.tripOneWay')}
                                         </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setFlightType('MULTISTOP')}
-                                            className={`px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors ${flightType === 'MULTISTOP' ? 'bg-white dark:bg-slate-900 text-teal-600 shadow-sm' : 'text-gray-700 dark:text-slate-300 hover:text-teal-600'}`}
-                                        >
-                                            {t('flightSearch.tripMulti')}
-                                        </button>
                                     </div>
                                 </div>
 
-                                {flightType === 'MULTISTOP' ? (
-                                    <div className="space-y-4">
-                                        <div className="grid grid-cols-1 gap-4">
-                                            {segments.map((segment, index) => (
-                                                <div key={index} className="flex flex-col md:flex-row items-end gap-3 p-4 bg-gray-50/50 dark:bg-slate-800/40 rounded-2xl border border-gray-100 dark:border-slate-700 relative group transition-all hover:border-brand-primary/20">
-                                                    <div className="flex-1 w-full">
-                                                        <FlightRouteSelect
-                                                            fromCode={segment.from}
-                                                            toCode={segment.to}
-                                                            onChangeFrom={(val) => {
-                                                                const newSegments = [...segments];
-                                                                newSegments[index].from = val;
-                                                                setSegments(newSegments);
-                                                            }}
-                                                            onChangeTo={(val) => {
-                                                                const newSegments = [...segments];
-                                                                newSegments[index].to = val;
-                                                                setSegments(newSegments);
-                                                            }}
-                                                        />
-                                                    </div>
-                                                    <div className="w-full md:w-48">
-                                                        <Popover
-                                                            trigger={
-                                                                <div className="w-full cursor-pointer">
-                                                                    <label className="block text-xs font-bold text-gray-500 dark:text-slate-400 uppercase tracking-wider mb-1.5 ml-1">{t('flightSearch.labelDate')}</label>
-                                                                    <div className="flex items-center gap-2 w-full px-3 py-3 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-600 rounded-xl hover:border-brand-primary/50 transition-all group-hover:border-gray-300 dark:group-hover:border-slate-500">
-                                                                        <CalendarIcon className="w-4 h-4 text-gray-400 dark:text-slate-500 group-hover:text-brand-primary transition-colors" />
-                                                                        <span className="text-gray-900 dark:text-slate-100 font-medium text-xs truncate">{segment.date ? formatDateEnglish(parseDateLocal(segment.date)) : t('flightSearch.selectDate')}</span>
-                                                                    </div>
-                                                                </div>
-                                                            }
-                                                            content={
-                                                                <div className="w-full">
-                                                                    <Calendar
-                                                                        selected={segment.date ? parseDateLocal(segment.date) : undefined}
-                                                                        onSelect={(date) => {
-                                                                            const newSegments = [...segments];
-                                                                            newSegments[index].date = formatDateLocal(date);
-                                                                            setSegments(newSegments);
-                                                                        }}
-                                                                        minDate={index > 0 && segments[index - 1].date ? parseDateLocal(segments[index - 1].date) : new Date()}
-                                                                    />
-                                                                </div>
-                                                            }
-                                                        />
-                                                    </div>
-                                                    {segments.length > 2 && (
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            className="h-[52px] w-[52px] text-gray-400 dark:text-slate-500 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl"
-                                                            onClick={() => setSegments(segments.filter((_, i) => i !== index))}
-                                                        >
-                                                            <span className="text-xl">×</span>
-                                                        </Button>
-                                                    )}
-                                                </div>
-                                            ))}
-                                        </div>
-                                        <div className="flex flex-col md:flex-row items-center justify-between gap-4 pt-2">
-                                            <Button
-                                                variant="outline"
-                                                onClick={() => setSegments([...segments, { from: segments[segments.length - 1].to, to: '', date: formatDateLocal(new Date(parseDateLocal(segments[segments.length - 1].date).getTime() + 86400000)) }])}
-                                                className="w-full md:w-auto rounded-xl border-dashed border-2 hover:border-brand-primary hover:text-brand-primary h-[52px] px-6"
-                                                disabled={segments.length >= 5}
-                                            >
-                                                {t('flightSearch.addFlight')}
-                                            </Button>
-                                            <div className="flex items-center gap-3 w-full md:w-auto">
-                                                <div className="flex-1 md:w-56">
-                                                    <TravelerCabinSelector value={trav} onChange={setTrav} />
-                                                </div>
-                                                <Button
-                                                    className="flex-1 md:w-48 h-[52px] flex items-center justify-center gap-2 bg-brand-primary hover:bg-brand-dark text-white font-bold rounded-xl shadow-lg shadow-brand-primary/10 transition-all"
-                                                    onClick={handleSearch}
-                                                    disabled={isLoading}
-                                                >
-                                                    {isLoading ? t('flightSearch.searching') : <><Search className="w-5 h-5" /> {t('flightSearch.search')}</>}
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                                         <div className="md:col-span-5">
                                             <FlightRouteSelect
                                                 fromCode={fromCode}
@@ -358,6 +292,10 @@ function FlightsPageContent() {
                                                 onChangeTo={setToCode}
                                                 onSelectFrom={(loc) => setFromId(loc.id || loc.code || loc.iata_code)}
                                                 onSelectTo={(loc) => setToId(loc.id || loc.code || loc.iata_code)}
+                                                onSwap={() => {
+                                                    setFromId(toId);
+                                                    setToId(fromId);
+                                                }}
                                             />
                                         </div>
                                         <div className="md:col-span-3">
@@ -409,154 +347,150 @@ function FlightsPageContent() {
                                         </div>
                                         <div className="md:col-span-2">
                                             <Button
-                                                className="w-full h-[52px] flex items-center justify-center gap-2 bg-brand-primary hover:bg-teal-700 text-white font-bold text-lg rounded-xl shadow-lg shadow-brand-primary/20 transition-all"
+                                                className="w-full h-11 md:h-[52px] flex items-center justify-center gap-2 bg-brand-primary hover:bg-teal-700 text-white font-semibold text-sm sm:text-base rounded-xl shadow-md shadow-brand-primary/20 transition-all"
                                                 onClick={handleSearch}
                                                 disabled={isLoading}
                                             >
-                                                {isLoading ? t('flightSearch.searching') : <><Search className="w-5 h-5" /> {t('flightSearch.search')}</>}
+                                                <Search className="w-4 h-4 shrink-0" /> {isLoading ? t('flightSearch.searching') : t('flightSearch.search')}
                                             </Button>
                                         </div>
                                     </div>
-                                )}
                             </div>
                         ) : (
                             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                                 <div className="flex flex-wrap gap-2 text-sm">
                                     <span className="inline-flex items-center px-3 py-1.5 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-600 rounded-lg font-semibold text-slate-700 dark:text-slate-200 text-xs sm:text-sm">
-                                        {flightType === 'ROUNDTRIP' ? t('flightSearch.tripRound') : flightType === 'MULTISTOP' ? t('flightSearch.tripMulti') : t('flightSearch.tripOneWay')}
+                                        {flightType === 'ROUNDTRIP' ? t('flightSearch.tripRound') : t('flightSearch.tripOneWay')}
                                     </span>
                                     <span className="inline-flex items-center px-3 py-1.5 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-600 rounded-lg font-semibold text-slate-700 dark:text-slate-200 text-xs sm:text-sm">
-                                        {flightType === 'MULTISTOP' ? t('flightSearch.flightsCount', { count: segments.length }) : `${fromCode} → ${toCode}`}
+                                        {`${fromCode} → ${toCode}`}
                                     </span>
                                     <span className="inline-flex items-center px-3 py-1.5 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-600 rounded-lg font-semibold text-slate-700 dark:text-slate-200 text-xs sm:text-sm">
-                                        {flightType === 'MULTISTOP' ? `${formatDateEnglishStr(segments[0].date)}  ${formatDateEnglishStr(segments[segments.length - 1].date)}` : `${formatDateEnglishStr(departDate)}${flightType === 'ROUNDTRIP' && flightReturnDate ? `  ${formatDateEnglishStr(flightReturnDate)}` : ''}`}
+                                        {`${formatDateEnglishStr(departDate)}${flightType === 'ROUNDTRIP' && flightReturnDate ? `  ${formatDateEnglishStr(flightReturnDate)}` : ''}`}
                                     </span>
                                     <span className="inline-flex items-center px-3 py-1.5 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-600 rounded-lg font-semibold text-slate-700 dark:text-slate-200 text-xs sm:text-sm">
                                         {`${adultsPart}${childrenPart} • ${cabinStr}`}
                                     </span>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
-                                    <Button variant="outline" onClick={() => setHasSearched(false)} size="sm" className="rounded-lg">{t('flightSearch.editSearch')}</Button>
+                                    <Button variant="outline" onClick={() => setHasSearched(false)} size="sm" className="h-9 px-3.5 text-xs sm:text-sm rounded-lg">{t('flightSearch.editSearch')}</Button>
                                 </div>
                             </div>
                         )}
                     </Card>
 
                     {/* Flight Results Layout */}
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 mt-5">
-                        {/* Sidebar Filters */}
-                        <aside className="lg:col-span-3 space-y-5">
-                            <Card className="listing-panel p-4 sm:p-5 sticky top-[calc(4.75rem+env(safe-area-inset-top,0px))] max-h-[calc(100vh-5.25rem-env(safe-area-inset-top,0px))] overflow-y-auto overscroll-contain scrollbar-hide">
-                                <div className="flex items-center justify-between mb-5">
-                                    <h3 className="font-bold text-slate-900 dark:text-slate-100">{t('flightSearch.filtersTitle')}</h3>
-                                    <button
-                                        onClick={() => setSearchParams(prev => ({ ...prev, stops: undefined, airlines: undefined }))}
-                                        className="text-xs text-brand-primary hover:underline"
-                                    >
-                                        {t('flightSearch.clearAll')}
-                                    </button>
-                                </div>
-
-                                {/* Stops Filter */}
-                                <div className="space-y-4 mb-8">
-                                    <h4 className="text-sm font-bold text-gray-700 dark:text-slate-300 uppercase tracking-wider">{t('flightSearch.stopsTitle')}</h4>
-                                    <div className="space-y-2">
-                                        {[
-                                            { labelKey: 'flightSearch.stopAll', value: 'all' },
-                                            { labelKey: 'flightSearch.stopNonstop', value: 'nonstop_flights' },
-                                            { labelKey: 'flightSearch.stopMaxOne', value: 'maximum_one_stop' },
-                                        ].map((stop) => (
-                                            <label key={stop.value} className="flex items-center gap-3 cursor-pointer group">
-                                                <input
-                                                    type="radio"
-                                                    name="stops"
-                                                    checked={searchParams.stops === stop.value || (!searchParams.stops && stop.value === 'all')}
-                                                    onChange={() => handleFilterChange('stops', stop.value)}
-                                                    className="w-4 h-4 text-brand-primary border-gray-300 focus:ring-brand-primary"
-                                                />
-                                                <span className="text-sm text-gray-600 dark:text-slate-300 group-hover:text-gray-900 dark:group-hover:text-slate-100 transition-colors">{t(stop.labelKey)}</span>
-                                            </label>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                {/* Cabin Class Filter (Quick Switch) */}
-                                <div className="space-y-4 mb-8">
-                                    <h4 className="text-sm font-bold text-gray-700 dark:text-slate-300 uppercase tracking-wider">{t('flightSearch.cabinTitle')}</h4>
-                                    <div className="space-y-2">
-                                        {['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS', 'FIRST'].map((cls) => (
-                                            <label key={cls} className="flex items-center gap-3 cursor-pointer group">
-                                                <input
-                                                    type="radio"
-                                                    name="cabin"
-                                                    checked={searchParams.cabinClass === cls}
-                                                    onChange={() => handleFilterChange('cabinClass', cls)}
-                                                    className="w-4 h-4 text-brand-primary border-gray-300 focus:ring-brand-primary"
-                                                />
-                                                <span className="text-sm text-gray-600 dark:text-slate-300 group-hover:text-gray-900 dark:group-hover:text-slate-100 transition-colors">
-                                                    {cabinClassLabel(t, cls)}
-                                                </span>
-                                            </label>
-                                        ))}
-                                    </div>
-                                </div>
-                            </Card>
-
-                            {/* Airline Filter */}
-                            {flightsData?.aggregation?.airlines && flightsData.aggregation.airlines.length > 0 && (
-                                <Card className="p-6 shadow-sm">
-                                    <div className="space-y-4">
-                                        <div className="flex items-center justify-between">
-                                            <h4 className="text-sm font-bold text-gray-700 dark:text-slate-300 uppercase tracking-wider">{t('flightSearch.airlinesTitle')}</h4>
-                                            {searchParams.airlines && (
-                                                <button
-                                                    onClick={() => handleFilterChange('airlines', undefined)}
-                                                    className="text-xs text-brand-primary hover:underline"
-                                                >
-                                                    {t('flightSearch.clear')}
-                                                </button>
-                                            )}
-                                        </div>
-                                        <div className="space-y-2 max-h-60 overflow-y-auto custom-scrollbar pr-2">
-                                            {flightsData.aggregation.airlines.map((airline: any) => (
-                                                <label key={airline.name} className="flex items-center gap-3 cursor-pointer group">
-                                                    <input
-                                                        type="radio"
-                                                        name="airlines"
-                                                        checked={searchParams.airlines === airline.name}
-                                                        onChange={() => handleFilterChange('airlines', airline.name === searchParams.airlines ? undefined : airline.name)}
-                                                        className="w-4 h-4 text-brand-primary border-gray-300 focus:ring-brand-primary"
-                                                    />
-                                                    <span className="text-sm text-gray-600 dark:text-slate-300 group-hover:text-gray-900 dark:group-hover:text-slate-100 transition-colors flex-1 truncate">
-                                                        {airline.name}
-                                                    </span>
-                                                    {airline.minPrice && (
-                                                        <span className="text-xs text-gray-400 dark:text-slate-500 font-medium">
-                                                            {formatCurrency(airline.minPrice.amount)}
-                                                        </span>
-                                                    )}
-                                                </label>
-                                            ))}
-                                        </div>
-                                    </div>
-                                </Card>
-                            )}
+                    <div id="flight-results-anchor" className="flex flex-col lg:flex-row gap-5 lg:gap-6 mt-5 scroll-mt-24">
+                        {/* Desktop Sticky Filters (Stops + Cabin + Airlines together so nothing overlaps or detaches) */}
+                        <aside className="hidden lg:block w-[280px] xl:w-[300px] shrink-0">
+                            <div className="sticky top-[calc(4.75rem+env(safe-area-inset-top,0px))] self-start max-h-[calc(100vh-5.25rem-env(safe-area-inset-top,0px))] overflow-y-auto overscroll-contain scrollbar-hide">
+                                <FlightFilters
+                                    idPrefix="desktop"
+                                    stops={searchParams.stops}
+                                    cabinClass={searchParams.cabinClass}
+                                    selectedAirline={searchParams.airlines}
+                                    airlines={flightsData?.aggregation?.airlines || []}
+                                    currency={searchParams.currency}
+                                    onChangeStops={(val) => handleFilterChange('stops', val)}
+                                    onChangeCabin={(val) => handleFilterChange('cabinClass', val)}
+                                    onChangeAirline={(val) => handleFilterChange('airlines', val)}
+                                    onClearAll={handleClearAllFilters}
+                                    cabinLabel={(cls) => cabinClassLabel(t, cls)}
+                                />
+                            </div>
                         </aside>
 
                         {/* Main Content */}
-                        <div className="lg:col-span-9 space-y-3">
-                            <div className="listing-toolbar mb-1">
-                                <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
-                                    {isLoading ? t('flightSearch.resultsSearching') : t('flightSearch.resultsAvailable', { count: displayFlights.length })}
-                                </h2>
-                                {!isLoading && displayFlights.length > 0 && (
-                                    <div className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium">
-                                        {t('flightSearch.showingResults', { from: fromCode, to: toCode })}
+                        <div className="w-full min-w-0 flex-1 space-y-4">
+                            <div className="listing-toolbar flex-col sm:flex-row sm:items-center gap-3 mb-1">
+                                <div className="min-w-0">
+                                    <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+                                        {isLoading
+                                            ? t('flightSearch.resultsSearching')
+                                            : t('flightSearch.resultsAvailable', { count: totalFlights })}
+                                    </h2>
+                                    {!isLoading && displayFlights.length > 0 && (
+                                        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+                                            {t('flightSearch.showingResults', { from: fromCode, to: toCode })}
+                                        </p>
+                                    )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => setMobileFiltersOpen((prev) => !prev)}
+                                        className="lg:hidden h-9 px-3 text-xs font-semibold rounded-lg gap-1.5"
+                                    >
+                                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                                        <span>{t('flightSearch.filtersTitle')}</span>
+                                        {activeFilterCount > 0 && (
+                                            <span className="ml-0.5 inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-brand-primary text-white">
+                                                {activeFilterCount}
+                                            </span>
+                                        )}
+                                    </Button>
+
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                        {(
+                                            [
+                                                { value: 'BEST', label: t('flightSearch.sortBest') },
+                                                { value: 'CHEAPEST', label: t('flightSearch.sortCheapest') },
+                                                { value: 'FASTEST', label: t('flightSearch.sortFastest') },
+                                            ] as const
+                                        ).map((tab) => {
+                                            const active = (searchParams.orderBy || 'BEST').toUpperCase() === tab.value;
+                                            return (
+                                                <button
+                                                    key={tab.value}
+                                                    type="button"
+                                                    onClick={() => handleFilterChange('orderBy', tab.value)}
+                                                    className={`h-9 px-3 text-xs sm:text-sm font-semibold rounded-lg border transition-colors ${
+                                                        active
+                                                            ? 'bg-teal-600 border-teal-600 text-white shadow-sm'
+                                                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-teal-500 hover:text-teal-700'
+                                                    }`}
+                                                >
+                                                    {tab.label}
+                                                </button>
+                                            );
+                                        })}
                                     </div>
-                                )}
+                                </div>
                             </div>
 
-                            {isLoading && (
+                            {/* Collapsible Inline Mobile Filters (no sticky overlap) */}
+                            {mobileFiltersOpen && (
+                                <div className="lg:hidden space-y-3">
+                                    <FlightFilters
+                                        idPrefix="mobile"
+                                        stops={searchParams.stops}
+                                        cabinClass={searchParams.cabinClass}
+                                        selectedAirline={searchParams.airlines}
+                                        airlines={flightsData?.aggregation?.airlines || []}
+                                        currency={searchParams.currency}
+                                        onChangeStops={(val) => handleFilterChange('stops', val)}
+                                        onChangeCabin={(val) => handleFilterChange('cabinClass', val)}
+                                        onChangeAirline={(val) => handleFilterChange('airlines', val)}
+                                        onClearAll={handleClearAllFilters}
+                                        cabinLabel={(cls) => cabinClassLabel(t, cls)}
+                                    />
+                                    <div className="flex justify-end">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            onClick={() => setMobileFiltersOpen(false)}
+                                            className="h-9 px-4 text-xs font-semibold bg-brand-primary text-white rounded-lg"
+                                        >
+                                            {t('flightSearch.done')}
+                                        </Button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {(isLoading || isFetching) && displayFlights.length === 0 && (
                                 <div className="space-y-4">
                                     <div className="py-6 flex justify-center">
                                         <Preloader label={t('flightSearch.searching')} />
@@ -592,8 +526,8 @@ function FlightsPageContent() {
                                 </Card>
                             )}
 
-                            {displayFlights.map((flight: any) => (
-                                <Card key={flight.id || Math.random()} className="listing-panel group overflow-hidden hover:shadow-md hover:border-teal-200/80 dark:hover:border-teal-800 transition-all duration-300">
+                            {displayFlights.map((flight: any, idx: number) => (
+                                <Card key={flight.id || `${flight.flightNumber}-${idx}`} className="listing-panel group overflow-hidden hover:shadow-md hover:border-teal-200/80 dark:hover:border-teal-800 transition-all duration-300">
                                     <div className="flex flex-col md:flex-row">
                                         {/* Main Info */}
                                         <div className="flex-1 p-4 sm:p-5">
@@ -618,56 +552,138 @@ function FlightsPageContent() {
                                                 </div>
 
                                                 {/* Route */}
-                                                <div className="flex items-center justify-between flex-1 w-full max-w-md mx-auto">
-                                                    <div className="text-left">
-                                                        <div className="text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-100">{flight.departureTime}</div>
-                                                        <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-tighter">{fromCode}</div>
-                                                    </div>
-
-                                                    <div className="flex-1 px-4 flex flex-col items-center">
-                                                        <div className="text-[10px] font-medium text-gray-400 dark:text-slate-500 mb-1 uppercase tracking-widest">{flight.duration}</div>
-                                                        <div className="w-full h-[2px] bg-gray-100 dark:bg-slate-700 relative">
-                                                            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-brand-primary/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                                                            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-card px-2">
-                                                                <Plane className="w-4 h-4 text-brand-primary/40 group-hover:text-brand-primary transition-colors rotate-90" />
-                                                            </div>
+                                                <div className="flex-1 w-full max-w-md mx-auto space-y-2">
+                                                    <div className="flex items-center justify-between">
+                                                        <div className="text-left">
+                                                            <div className="text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-100">{flight.departureTime}</div>
+                                                            <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-tighter">{fromCode}</div>
                                                         </div>
-                                                        <div className="text-[10px] font-bold text-brand-secondary mt-1 uppercase tracking-widest">{flight.stops}</div>
-                                                    </div>
 
-                                                    <div className="text-right">
-                                                        <div className="text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-100">{flight.arrivalTime}</div>
-                                                        <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-tighter">{toCode}</div>
+                                                        <div className="flex-1 px-4 flex flex-col items-center">
+                                                            <div className="text-[10px] font-medium text-gray-400 dark:text-slate-500 mb-1 uppercase tracking-widest">{flight.duration}</div>
+                                                            <div className="w-full h-[2px] bg-gray-100 dark:bg-slate-700 relative">
+                                                                <div className="absolute inset-0 bg-gradient-to-r from-transparent via-brand-primary/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                                                                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-card px-2">
+                                                                    <Plane className="w-4 h-4 text-brand-primary/40 group-hover:text-brand-primary transition-colors rotate-90" />
+                                                                </div>
+                                                            </div>
+                                                            <div className="text-[10px] font-bold text-brand-secondary mt-1 uppercase tracking-widest">{flight.stops}</div>
+                                                        </div>
+
+                                                        <div className="text-right">
+                                                            <div className="text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-100">{flight.arrivalTime}</div>
+                                                            <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-tighter">{toCode}</div>
+                                                        </div>
                                                     </div>
+                                                    {flight.returnDepartureTime && (
+                                                        <div className="flex items-center justify-between pt-2 border-t border-dashed border-gray-100 dark:border-slate-700/80 text-xs text-slate-500 dark:text-slate-400">
+                                                            <span className="font-semibold text-slate-700 dark:text-slate-200">{flight.returnDepartureTime}</span>
+                                                            <span>{flight.returnDuration} • {flight.returnStops}</span>
+                                                            <span className="font-semibold text-slate-700 dark:text-slate-200">{flight.returnArrivalTime}</span>
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
                                         </div>
 
-                                        {/* Price Section */}
-                                        <div className="md:w-56 bg-gray-50/50 dark:bg-slate-800/50 border-t md:border-t-0 md:border-l border-gray-100 dark:border-slate-700 p-5 md:p-6 flex flex-row md:flex-col items-center md:items-center justify-between md:justify-center gap-4">
-                                            <div className="text-left md:text-center">
-                                                <div className="text-xs text-gray-500 dark:text-slate-400 mb-0.5">{t('flightSearch.priceFrom')}</div>
-                                                <div className="text-2xl md:text-3xl font-black text-brand-primary">{formatCurrency(flight.price?.amount || 0)}</div>
-                                                <div className="text-[10px] text-gray-400 dark:text-slate-500 uppercase font-bold tracking-wider">{t('flightSearch.inclTaxesFees')}</div>
+                                        {/* Price & Actions Section */}
+                                        <div className="md:w-48 lg:w-52 bg-gray-50/60 dark:bg-slate-800/50 border-t md:border-t-0 md:border-l border-gray-100 dark:border-slate-700 p-4 md:p-5 flex flex-row md:flex-col items-center justify-between md:justify-center gap-3">
+                                            <div className="text-left md:text-center min-w-0">
+                                                <div className="text-[11px] text-gray-500 dark:text-slate-400 mb-0.5">{t('flightSearch.priceFrom')}</div>
+                                                <div className="text-xl sm:text-2xl font-black text-brand-primary tabular-nums truncate">
+                                                    {formatCurrency(flight.price?.amount || 0, flight.price?.currency || searchParams.currency || 'USD')}
+                                                </div>
+                                                <div className="text-[10px] text-gray-400 dark:text-slate-500 uppercase font-semibold tracking-wider">{t('flightSearch.inclTaxesFees')}</div>
                                             </div>
-                                            <div className="flex flex-col gap-2 w-full max-w-[140px] md:max-w-none">
+                                            <div className="flex flex-row md:flex-col items-center gap-2 shrink-0 md:w-full">
                                                 <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => handleViewDetails(flight)}
+                                                    className="h-9 px-3 text-xs font-semibold rounded-lg md:w-full md:order-2"
+                                                >
+                                                    {t('flightSearch.viewDetails')}
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
                                                     onClick={() => handleBook(flight)}
-                                                    className="w-full bg-brand-primary hover:bg-brand-dark text-white font-bold rounded-xl shadow-lg shadow-brand-primary/10 transition-all"
+                                                    className="h-9 md:h-10 px-4 text-xs sm:text-sm font-semibold rounded-lg bg-brand-primary hover:bg-brand-dark text-white shadow-sm md:w-full md:order-1"
                                                 >
                                                     {t('flightSearch.select')}
                                                 </Button>
-                                                <button
-                                                    onClick={() => handleViewDetails(flight)}
-                                                    className="text-xs font-bold text-gray-500 dark:text-slate-400 hover:text-brand-primary transition-colors py-1"
-                                                >
-                                                    {t('flightSearch.viewDetails')}
-                                                </button>
                                             </div>
                                         </div>
                                     </div>
                                 </Card>
                             ))}
+
+                            {/* Pagination Controls */}
+                            {!isLoading && displayFlights.length > 0 && (totalPages > 1 || searchParams.page > 0 || hasNextPage) && (
+                                <Card className="listing-panel p-3 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+                                    <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-medium">
+                                        {t('flightSearch.pageOf', { page: searchParams.page + 1, totalPages })}
+                                    </div>
+                                    <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => handlePageChange(searchParams.page - 1)}
+                                            disabled={searchParams.page === 0 || isFetching}
+                                            className="h-9 px-2.5 text-xs font-semibold rounded-lg gap-1"
+                                        >
+                                            <ChevronLeft className="w-3.5 h-3.5" />
+                                            <span>{t('flightSearch.previous')}</span>
+                                        </Button>
+
+                                        {(() => {
+                                            const windowStart = Math.max(
+                                                0,
+                                                Math.min(searchParams.page - 2, totalPages - 5),
+                                            );
+                                            const windowEnd = Math.min(totalPages, windowStart + 5);
+                                            const pages: number[] = [];
+                                            for (let p = windowStart; p < windowEnd; p += 1) {
+                                                pages.push(p);
+                                            }
+                                            return pages.map((p) => {
+                                                const active = p === searchParams.page;
+                                                return (
+                                                    <Button
+                                                        key={p}
+                                                        type="button"
+                                                        variant={active ? 'default' : 'outline'}
+                                                        size="sm"
+                                                        onClick={() => handlePageChange(p)}
+                                                        disabled={isFetching}
+                                                        className={`h-9 min-w-[36px] px-2.5 text-xs font-semibold rounded-lg ${
+                                                            active
+                                                                ? 'bg-brand-primary text-white border-brand-primary'
+                                                                : ''
+                                                        }`}
+                                                    >
+                                                        {p + 1}
+                                                    </Button>
+                                                );
+                                            });
+                                        })()}
+
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => handlePageChange(searchParams.page + 1)}
+                                            disabled={!hasNextPage || isFetching}
+                                            className="h-9 px-2.5 text-xs font-semibold rounded-lg gap-1"
+                                        >
+                                            <span>{t('flightSearch.next')}</span>
+                                            <ChevronRight className="w-3.5 h-3.5" />
+                                        </Button>
+                                    </div>
+                                </Card>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -726,20 +742,42 @@ function FlightsPageContent() {
                                     </div>
                                 )}
 
-                                {!isDetailLoading && !flightDetail ? (
+                                {!isDetailLoading && (detailError || !flightDetail) ? (
                                     <div className="text-center py-16">
                                         <div className="w-16 h-16 bg-red-50 dark:bg-red-950/40 rounded-full flex items-center justify-center mx-auto mb-4">
                                             <Plane className="w-8 h-8 text-red-400 rotate-45" />
                                         </div>
-                                        <h4 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-2">{t('flightSearch.detailUnavailableTitle')}</h4>
+                                        <h4 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-2">
+                                            {isDetailExpired
+                                                ? t('flightSearch.detail.offerExpiredTitle')
+                                                : t('flightSearch.detailUnavailableTitle')}
+                                        </h4>
                                         <p className="text-gray-500 dark:text-slate-400 max-w-xs mx-auto mb-6 text-sm">
-                                            {t('flightSearch.detailUnavailableHint')}
+                                            {isDetailExpired
+                                                ? t('flightSearch.detail.offerExpiredHint')
+                                                : t('flightSearch.detailUnavailableHint')}
                                         </p>
-                                        <Button onClick={() => setIsDetailOpen(false)} variant="outline" size="sm">{t('flightSearch.close')}</Button>
+                                        <div className="flex items-center justify-center gap-3">
+                                            {isDetailExpired && (
+                                                <Button
+                                                    onClick={() => {
+                                                        setIsDetailOpen(false);
+                                                        void refetchFlights();
+                                                    }}
+                                                    size="sm"
+                                                    className="bg-brand-primary hover:bg-brand-dark text-white"
+                                                >
+                                                    {t('flightSearch.detail.refreshFlights')}
+                                                </Button>
+                                            )}
+                                            <Button onClick={() => setIsDetailOpen(false)} variant="outline" size="sm">
+                                                {t('flightSearch.close')}
+                                            </Button>
+                                        </div>
                                     </div>
                                 ) : null}
 
-                                {!isDetailLoading && flightDetail && (
+                                {!isDetailLoading && !detailError && flightDetail && (
                                     <div className="space-y-8">
                                         {showSeatMap ? (
                                             <SeatMap
@@ -753,15 +791,30 @@ function FlightsPageContent() {
                                 )}
                             </div>
 
-                            {!isDetailLoading && flightDetail && (
+                            {!isDetailLoading && !detailError && flightDetail && (
                                 <div className="p-6 border-t border-gray-100 dark:border-slate-700 bg-gray-50/50 dark:bg-slate-800/80 flex items-center justify-between">
                                     <div className="text-xs text-gray-500 dark:text-slate-400 max-w-[200px]">
                                         {t('flightSearch.pricesDisclaimer')}
                                     </div>
                                     <Button
                                         onClick={() => {
+                                            const latestDetail = flightDetail?.detail;
+                                            const updatedFlight =
+                                                latestDetail && selectedFlight
+                                                    ? {
+                                                        ...selectedFlight,
+                                                        selectionKey: latestDetail.token || selectedFlight.selectionKey,
+                                                        id: latestDetail.token || selectedFlight.id,
+                                                        price: latestDetail.fareSummary?.total > 0
+                                                            ? {
+                                                                amount: latestDetail.fareSummary.total,
+                                                                currency: latestDetail.fareSummary.currencyCode,
+                                                            }
+                                                            : selectedFlight.price,
+                                                    }
+                                                    : selectedFlight;
                                             setIsDetailOpen(false);
-                                            handleBook(selectedFlight);
+                                            handleBook(updatedFlight);
                                         }}
                                         className="bg-brand-primary hover:bg-brand-dark text-white font-bold rounded-xl px-8 shadow-lg shadow-brand-primary/20"
                                     >

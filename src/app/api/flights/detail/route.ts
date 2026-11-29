@@ -1,39 +1,65 @@
 import { NextResponse } from 'next/server';
-import { API_CONFIG, getApiHeaders } from '@/lib/api-config';
 import axios from 'axios';
+import { API_CONFIG, API_ENDPOINTS, getApiHeaders, rapidApiMissingResponse } from '@/lib/api-config';
+import type { RapidApiFlightOfferDetail } from '@/lib/flights/booking-com-v1';
+import {
+    isOfferExpiredUpstreamError,
+    normalizeFlightDetailResponse,
+} from '@/lib/flights/offer-details';
 
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const selectionKey = searchParams.get('selectionKey');
-  const currencyCode = searchParams.get('currency_code') || 'USD';
+    const missingKey = rapidApiMissingResponse('Flight details');
+    if (missingKey) return missingKey;
 
-  if (!selectionKey) {
-    return NextResponse.json({ error: 'selectionKey is required' }, { status: 400 });
-  }
+    const { searchParams } = new URL(request.url);
+    const selectionKey = searchParams.get('selectionKey');
+    const currencyCode = (searchParams.get('currency_code') || searchParams.get('currency') || 'USD').toUpperCase();
 
-  try {
-    const url = `${API_CONFIG.FLIGHTS_BASE_URL}/getFlightDetails`;
-    const response = await axios.get(url, {
-      params: {
-        token: selectionKey,
-        currency_code: currencyCode
-      },
-      headers: getApiHeaders(API_CONFIG.FLIGHTS_HOST),
-    });
+    if (!selectionKey) {
+        return NextResponse.json({ error: 'selectionKey is required' }, { status: 400 });
+    }
 
-    // Pass-through response, but ensure consistent shape
-    const data = response.data;
-    return NextResponse.json({ detail: data, mock: false });
-  } catch (error: any) {
-    const status = error?.response?.status || 500;
-    const data = error?.response?.data;
-    console.error('Error fetching flight detail:', status, error?.message, data);
+    try {
+        const url = `${API_CONFIG.FLIGHTS_BASE_URL}${API_ENDPOINTS.FLIGHTS.OFFER_DETAILS}`;
+        const response = await axios.get<RapidApiFlightOfferDetail>(url, {
+            params: {
+                offer_token: selectionKey,
+                currency: currencyCode,
+                locale: 'en-gb',
+            },
+            headers: getApiHeaders(API_CONFIG.FLIGHTS_HOST),
+            timeout: 15_000,
+        });
 
-    return NextResponse.json({
-      detail: null,
-      mock: true,
-      error: status,
-      message: 'Falling back due to upstream error',
-    }, { status: 200 });
-  }
+        const detail = normalizeFlightDetailResponse(response.data, currencyCode);
+        return NextResponse.json({ detail, mock: false });
+    } catch (error: unknown) {
+        const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+        const data = axios.isAxiosError(error) ? error.response?.data : undefined;
+        const message = error instanceof Error ? error.message : 'Unknown error';
+        console.error('Error fetching flight detail:', status, message, data);
+
+        if (isOfferExpiredUpstreamError(data)) {
+            return NextResponse.json(
+                {
+                    detail: null,
+                    mock: false,
+                    code: 'FLIGHT_OFFER_EXPIRED',
+                    error: 410,
+                    message: 'This flight fare has expired. Please refresh search results to view updated flights.',
+                },
+                { status: 410 },
+            );
+        }
+
+        return NextResponse.json(
+            {
+                detail: null,
+                mock: false,
+                error: status || 502,
+                message: 'Unable to load flight details from upstream.',
+            },
+            { status: typeof status === 'number' && status >= 400 && status < 500 ? status : 502 },
+        );
+    }
 }

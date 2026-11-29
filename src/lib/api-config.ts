@@ -8,9 +8,9 @@ export const API_CONFIG = {
     },
     RAPIDAPI_HOST: 'booking-com.p.rapidapi.com',
     BASE_URL: 'https://booking-com.p.rapidapi.com/v1',
-    // Flights config per user: https://booking-com18.p.rapidapi.com/flights
-    FLIGHTS_HOST: 'booking-com15.p.rapidapi.com',
-    FLIGHTS_BASE_URL: 'https://booking-com15.p.rapidapi.com/api/v1/flights',
+    // Flights uses the same subscribed Booking.com v1 API host as Hotels
+    FLIGHTS_HOST: 'booking-com.p.rapidapi.com',
+    FLIGHTS_BASE_URL: 'https://booking-com.p.rapidapi.com/v1/flights',
 } as const;
 
 // API Headers (optionally override host)
@@ -21,11 +21,11 @@ export const getApiHeaders = (hostOverride?: string) => ({
 });
 
 /** Firebase SSR must have RAPIDAPI_KEY at runtime (not only on the laptop .env). */
-export function rapidApiMissingResponse(): NextResponse | null {
+export function rapidApiMissingResponse(serviceLabel = 'Hotel search'): NextResponse | null {
     if (readRapidApiKey()) return null;
     return NextResponse.json(
         {
-            error: 'Hotel search is not configured on this server (missing RAPIDAPI_KEY).',
+            error: `${serviceLabel} is not configured on this server (missing RAPIDAPI_KEY).`,
             code: 'RAPIDAPI_KEY_MISSING',
         },
         { status: 503 },
@@ -53,10 +53,9 @@ export const API_ENDPOINTS = {
         ROOM_LIST: '/v1/hotels/room-list',
     },
     FLIGHTS: {
-        SEARCH: '/searchFlights',
-        SEARCH_MULTI_STOP: '/searchFlightsMultiStops',
-        LOCATIONS: '/searchDestination',
-        SEAT_MAP: '/getSeatMap',
+        SEARCH: '/search',
+        LOCATIONS: '/locations',
+        OFFER_DETAILS: '/offer-details',
     },
     CARS: {
         SEARCH: '/cars/searchCarRentals',

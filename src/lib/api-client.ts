@@ -1,5 +1,3 @@
-import { APP_CONSTANTS } from "./constants";
-
 export interface ApiResponse<T> {
     data: T;
     error?: string;
@@ -19,13 +17,19 @@ export const apiClient = {
         const response = await fetch(url.toString());
         if (!response.ok) {
             const errorData = await response.json().catch(() => ({}));
-            throw new Error(errorData.message || `Failed to fetch from ${path}`);
+            const err = new Error(errorData.message || `Failed to fetch from ${path}`) as Error & {
+                code?: string;
+                status?: number;
+            };
+            err.code = errorData.code;
+            err.status = response.status;
+            throw err;
         }
 
         return response.json();
     },
 
-    async post<T>(path: string, body: any): Promise<T> {
+    async post<T>(path: string, body: unknown): Promise<T> {
         const response = await fetch(path, {
             method: 'POST',
             headers: {
