@@ -33,6 +33,7 @@ type HotelForm = {
     website: string;
     check_in_time: string;
     check_out_time: string;
+    rapidapi_id: string;
 };
 
 const COORDINATE_PRESETS = [
@@ -68,6 +69,7 @@ function PropertyInner() {
         website: '',
         check_in_time: '14:00',
         check_out_time: '11:00',
+        rapidapi_id: '',
     });
     const [amenities, setAmenities] = useState<Record<string, unknown>>({});
     const [policies, setPolicies] = useState<Record<string, unknown>>({});
@@ -90,6 +92,7 @@ function PropertyInner() {
                     longitude?: number | null;
                     star_rating?: number | null;
                     default_currency?: string;
+                    external_refs?: { rapidapi_id?: string | null } | null;
                     amenities?: Record<string, unknown> | null;
                     policies?: Record<string, unknown> | null;
                 }>(`hotels/${hotelId}`);
@@ -117,6 +120,7 @@ function PropertyInner() {
                     website: String(am.website || ''),
                     check_in_time: String(pol.checkInTime || pol.check_in_time || '14:00'),
                     check_out_time: String(pol.checkOutTime || pol.check_out_time || '11:00'),
+                    rapidapi_id: String(h.external_refs?.rapidapi_id || ''),
                 });
             } catch (e) {
                 toast.error((e as Error).message);
@@ -211,6 +215,9 @@ function PropertyInner() {
                     default_currency: (form.default_currency || 'ETB')
                         .trim()
                         .toUpperCase(),
+                    external_refs: {
+                        rapidapi_id: form.rapidapi_id.trim(),
+                    },
                     amenities: nextAmenities,
                     policies: nextPolicies,
                     ...(form.star_rating === ''
@@ -665,6 +672,26 @@ function PropertyInner() {
                                     />
                                 </div>
                             </div>
+                        </div>
+
+                        <div className="border-t border-slate-100 pt-4 space-y-2">
+                            <Label htmlFor="super-rapidapi-id" className="text-xs font-bold text-gray-700">
+                                Booking.com Property ID (external_refs.rapidapi_id)
+                            </Label>
+                            <Input
+                                id="super-rapidapi-id"
+                                value={form.rapidapi_id}
+                                onChange={(e) =>
+                                    setForm((f) => ({
+                                        ...f,
+                                        rapidapi_id: e.target.value,
+                                    }))
+                                }
+                                placeholder="e.g. 5211079"
+                            />
+                            <p className="text-[11px] text-gray-400">
+                                Links this hotel to Booking.com for one-click room imports and deduplicating partner search cards.
+                            </p>
                         </div>
                     </div>
                 )}
