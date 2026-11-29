@@ -78,8 +78,13 @@ function SignInContent() {
         skipSessionRedirectRef.current = true
         setRouting(true)
         const targetRole = resolvedRole || user?.role || "user"
-        const partnerStatus = user?.hotelPartnerStatus
-        const dest = getPostAuthPath({ role: targetRole, hotelPartnerStatus: partnerStatus }, from)
+        const matchesCurrent = user?.role === targetRole
+        const partnerStatus = matchesCurrent ? user?.hotelPartnerStatus : undefined
+        const adminStatus = matchesCurrent ? user?.adminStatus : undefined
+        const dest = getPostAuthPath(
+            { role: targetRole, adminStatus, hotelPartnerStatus: partnerStatus },
+            from,
+        )
         router.replace(dest)
     }
 

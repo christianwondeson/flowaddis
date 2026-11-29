@@ -26,10 +26,12 @@ import {
     ChevronLeft,
     ChevronRight,
     UserCheck,
+    ShieldCheck,
     type LucideIcon,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useAuth } from '@/components/providers/auth-provider';
+import { canAccessSuperAdmin } from '@/lib/auth/admin-utils';
 import { Logo } from '@/components/shared/logo';
 
 export interface HotelNavGroup {
@@ -106,7 +108,8 @@ export function HotelPortalSidebar({
     onToggleCollapse,
 }: Props) {
     const pathname = usePathname();
-    const { logout } = useAuth();
+    const { user, logout } = useAuth();
+    const isSuperAdmin = canAccessSuperAdmin(user);
     const [signingOut, setSigningOut] = useState(false);
     const base = hotelId ? `/admin/hotel/${hotelId}` : '/admin/hotel';
 
@@ -266,8 +269,28 @@ export function HotelPortalSidebar({
                 )}
             </nav>
 
-            {/* Footer: Switch property & Sign Out */}
+            {/* Footer: Super Admin console link, Switch property & Sign Out */}
             <div className="p-3 border-t border-white/10 space-y-1">
+                {isSuperAdmin ? (
+                    <div className="relative group">
+                        <Link
+                            href="/admin"
+                            onClick={onNavigate}
+                            className={clsx(
+                                'flex items-center rounded-xl text-purple-300 hover:bg-purple-500/15 hover:text-purple-200 transition-colors font-medium',
+                                collapsed ? 'justify-center p-3' : 'gap-3 px-3.5 py-2 text-xs',
+                            )}
+                        >
+                            <ShieldCheck className={clsx('shrink-0', collapsed ? 'w-5 h-5' : 'w-4 h-4')} />
+                            {!collapsed && <span>Super Admin Console</span>}
+                        </Link>
+                        {collapsed && (
+                            <div className="absolute left-full top-1/2 -translate-y-1/2 ml-3 px-3 py-1.5 bg-slate-900 text-purple-200 text-xs font-semibold rounded-lg shadow-2xl border border-white/10 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity z-50 whitespace-nowrap">
+                                Super Admin Console
+                            </div>
+                        )}
+                    </div>
+                ) : null}
                 {hotelId ? (
                     <div className="relative group">
                         <Link

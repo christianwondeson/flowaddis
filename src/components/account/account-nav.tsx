@@ -5,12 +5,19 @@ import { usePathname } from "next/navigation";
 import { LayoutDashboard, Briefcase, User, Hotel } from "lucide-react";
 import { clsx } from "clsx";
 import { useAuth } from "@/components/providers/auth-provider";
+import { canAccessHotelPortal, canAccessSuperAdmin } from "@/lib/auth/admin-utils";
 
 const customerLinks = [
     { href: "/dashboard", label: "Overview", icon: LayoutDashboard, match: (p: string) => p === "/dashboard" },
     { href: "/trips", label: "Trips", icon: Briefcase, match: (p: string) => p === "/trips" || p.startsWith("/trips/") },
     { href: "/profile", label: "Guest Profile", icon: User, match: (p: string) => p === "/profile" },
     { href: "/profile?tab=partner", label: "List Your Hotel", icon: Hotel, match: (p: string) => p.includes("tab=partner") || p.startsWith("/partner") },
+] as const;
+
+const superAdminLinks = [
+    { href: "/admin", label: "Super Admin", icon: LayoutDashboard, match: (p: string) => p === "/admin" },
+    { href: "/admin/hotel", label: "Hotel Extranet", icon: Hotel, match: (p: string) => p.startsWith("/admin/hotel") },
+    { href: "/profile", label: "Profile", icon: User, match: (p: string) => p === "/profile" || p.startsWith("/profile/") },
 ] as const;
 
 const hotelAdminLinks = [
@@ -24,8 +31,11 @@ const hotelAdminLinks = [
 export function AccountNav() {
     const pathname = usePathname() || "";
     const { user } = useAuth();
-    const isHotelAdmin = user?.role === 'hotel_admin' || user?.role === 'hotel_staff';
-    const links = isHotelAdmin ? hotelAdminLinks : customerLinks;
+    const links = canAccessSuperAdmin(user)
+        ? superAdminLinks
+        : canAccessHotelPortal(user)
+          ? hotelAdminLinks
+          : customerLinks;
 
     return (
         <nav

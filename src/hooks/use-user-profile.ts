@@ -44,7 +44,16 @@ export function useUserProfile(firebaseUser: FirebaseAuthUser | null) {
                 role = parseUserRole(userData.role);
                 name = userData.name || name;
                 phone = typeof userData.phone === 'string' ? userData.phone : '';
-                adminStatus = userData.adminStatus || 'none';
+                const rawAdminStatus =
+                    typeof userData.adminStatus === 'string'
+                        ? userData.adminStatus.toLowerCase().trim()
+                        : 'none';
+                adminStatus =
+                    rawAdminStatus === 'pending' ||
+                    rawAdminStatus === 'approved' ||
+                    rawAdminStatus === 'rejected'
+                        ? rawAdminStatus
+                        : 'none';
                 hotelPartnerStatus = parseHotelPartnerStatus(userData.hotelPartnerStatus);
                 myPromoCode = (userData.myPromoCode as string) || (userData.referralCode as string) || '';
                 if (!myPromoCode) {

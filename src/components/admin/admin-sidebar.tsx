@@ -45,6 +45,7 @@ export const SUPER_ADMIN_GROUPS: AdminNavGroup[] = [
         title: 'Catalog & Inventory',
         items: [
             { name: 'Hotels & Partners', path: '/admin/partners', icon: Hotel },
+            { name: 'Hotel Extranet', path: '/admin/hotel', icon: Globe },
             { name: 'Manage Flights', path: '/admin/flights', icon: Plane },
         ],
     },

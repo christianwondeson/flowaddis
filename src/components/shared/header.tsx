@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Logo } from '@/components/shared/logo';
 import { clsx } from 'clsx';
 import { useAuth } from '@/components/providers/auth-provider';
-import { canAccessAdmin } from '@/lib/auth/admin-utils';
+import { canAccessAdmin, canAccessHotelPortal } from '@/lib/auth/admin-utils';
 import { buildSignInHref } from '@/lib/auth/post-login-path';
 import { UserMenu } from '@/components/shared/user-menu';
 import { HeaderLanguageSwitch } from '@/components/shared/header-language-switch';
@@ -187,9 +187,9 @@ export const Header: React.FC = () => {
                                                 <Button variant="outline" className="w-full justify-center">{t('nav.dashboard')}</Button>
                                             </Link>
                                         )}
-                                        {(user.role === 'hotel_admin' || user.role === 'hotel_staff') && (
+                                        {canAccessHotelPortal(user) && (
                                             <Link href="/admin/hotel" onClick={() => setIsMenuOpen(false)}>
-                                                <Button variant="outline" className="w-full justify-center">Hotel Portal</Button>
+                                                <Button variant="outline" className="w-full justify-center">Hotel Extranet</Button>
                                             </Link>
                                         )}
                                         <Button variant="ghost" className="w-full justify-center text-red-600 hover:text-red-700 hover:bg-red-50" onClick={() => { logout(); setIsMenuOpen(false); }}>{t('common.signOut')}</Button>

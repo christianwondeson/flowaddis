@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AdminSidebar } from '@/components/admin/admin-sidebar';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -32,18 +32,21 @@ export default function AdminLayout({
     const pathname = usePathname();
     const hotelPath = isHotelPortalPath(pathname);
     const [isMobileOpen, setIsMobileOpen] = useState(false);
-    const [loadingTimeout, setLoadingTimeout] = useState(false);
+    const [timedOut, setTimedOut] = useState(false);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
     useEffect(() => {
-        try {
-            const saved = localStorage.getItem('bookaddis-admin-sidebar-collapsed');
-            if (saved === 'true') {
-                setSidebarCollapsed(true);
+        const frameId = requestAnimationFrame(() => {
+            try {
+                const saved = localStorage.getItem('bookaddis-admin-sidebar-collapsed');
+                if (saved === 'true') {
+                    setSidebarCollapsed(true);
+                }
+            } catch {
+                /* localStorage unavailable */
             }
-        } catch {
-            /* localStorage unavailable */
-        }
+        });
+        return () => cancelAnimationFrame(frameId);
     }, []);
 
     const toggleSidebarCollapse = () => {
@@ -58,50 +61,35 @@ export default function AdminLayout({
         });
     };
 
-    // Compute gate synchronously on mount so pre-authenticated admins never see a verifying flash
-    const computeInitialGate = (): 'checking' | 'ready' | 'blocked' => {
-        if (user && canAccessSuperAdmin(user) && !hotelPath) return 'ready';
-        if (user && hotelPath && canAccessPortal) return 'ready';
-        if (loading) return 'checking';
-        if (!user) return 'blocked';
-        if (hotelPath) {
-            if (canAccessSuperAdmin(user)) return 'blocked';
-            if (!canAccessPortal) return 'blocked';
-            return 'ready';
-        }
-        if (!canAccessSuperAdmin(user)) return 'blocked';
-        return 'ready';
-    };
-
-    const [gate, setGate] = useState<'checking' | 'ready' | 'blocked'>(computeInitialGate);
+    const hasPortalAccess = canAccessSuperAdmin(user) || canAccessPortal;
+    const loadingTimeout = loading && timedOut;
 
     useEffect(() => {
-        if (loading) {
-            const timeoutId = setTimeout(() => {
-                setLoadingTimeout(true);
-            }, 10000);
-            return () => clearTimeout(timeoutId);
+        if (!loading) {
+            const resetId = setTimeout(() => setTimedOut(false), 0);
+            return () => clearTimeout(resetId);
         }
-        setLoadingTimeout(false);
+        const timeoutId = setTimeout(() => {
+            setTimedOut(true);
+        }, 10000);
+        return () => clearTimeout(timeoutId);
     }, [loading]);
 
-    useEffect(() => {
-        if (user && canAccessSuperAdmin(user) && !hotelPath) {
-            setGate('ready');
-            return;
+    const gate: 'checking' | 'ready' | 'blocked' = (() => {
+        if (hotelPath) {
+            if (user && hasPortalAccess) return 'ready';
+            if (loading && !loadingTimeout) return 'checking';
+            return 'blocked';
         }
-        if (user && hotelPath && canAccessPortal) {
-            setGate('ready');
-            return;
-        }
+        if (user && canAccessSuperAdmin(user)) return 'ready';
+        if (loading && !loadingTimeout) return 'checking';
+        return 'blocked';
+    })();
 
-        if (loading && !loadingTimeout) {
-            setGate('checking');
-            return;
-        }
+    useEffect(() => {
+        if (gate !== 'blocked') return;
 
         if (!user) {
-            setGate('blocked');
             if (loadingTimeout) {
                 toast.error('Authentication timeout. Please sign in again.');
             }
@@ -112,47 +100,42 @@ export default function AdminLayout({
         }
 
         if (hotelPath) {
-            // Super Admin manages hotels in company console  not Hotel Portal.
-            if (canAccessSuperAdmin(user)) {
-                setGate('blocked');
-                const dest =
-                    pathname === '/admin/hotel' || pathname === '/admin/hotel/'
-                        ? '/admin/partners?tab=hotels'
-                        : pathname.replace(
-                              /^\/admin\/hotel/,
-                              '/admin/inventory',
-                          );
-                router.replace(dest);
-                return;
-            }
-            if (!canAccessPortal) {
-                setGate('blocked');
+            if (!hasPortalAccess) {
                 toast.error(
                     'You do not have permission to access the hotel portal.',
                 );
                 router.replace('/');
-                return;
             }
-            setGate('ready');
             return;
         }
 
         if (!canAccessSuperAdmin(user)) {
-            setGate('blocked');
             if (canAccessPortal || canAccessHotelPortal(user)) {
                 router.replace('/admin/hotel');
                 return;
             }
             toast.error('You do not have permission to access the admin area.');
             router.replace('/');
-            return;
         }
+    }, [gate, loadingTimeout, user, hotelPath, pathname, router, canAccessPortal, hasPortalAccess]);
 
-        setGate('ready');
-    }, [loading, loadingTimeout, user, hotelPath, pathname, router, canAccessPortal]);
-
-    // Hotel extranet uses its own layout under /admin/hotel/**
+    // Hotel extranet uses its own layout under /admin/hotel/** once auth resolves
     if (hotelPath) {
+        if (gate !== 'ready' || !user || !hasPortalAccess) {
+            return (
+                <Preloader
+                    fullScreen
+                    size="lg"
+                    label={
+                        !user
+                            ? 'Redirecting to sign in…'
+                            : !hasPortalAccess
+                              ? 'Redirecting…'
+                              : 'Verifying hotel portal access…'
+                    }
+                />
+            );
+        }
         return <>{children}</>;
     }
 

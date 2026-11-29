@@ -3,16 +3,17 @@
 import Link from 'next/link';
 import { useHotelPortal } from '@/components/hotel-portal/hotel-portal-context';
 import { useAuth } from '@/components/providers/auth-provider';
+import { canAccessHotelPortal, canAccessSuperAdmin } from '@/lib/auth/admin-utils';
 import { getHotelBrandLabel, getHotelCoverUrl } from '@/lib/hotel-brand';
 import { Building2, ChevronRight } from 'lucide-react';
 
-/** Property picker  enter extranet for an assigned hotel. */
+/** Property picker — enter extranet for an assigned hotel (or all hotels for Super Admin). */
 export default function HotelPortalHomePage() {
     const { hotels, loading, error, refresh } = useHotelPortal();
     const { user } = useAuth();
+    const isSuperAdmin = canAccessSuperAdmin(user);
     const pending = user?.hotelPartnerStatus === 'pending';
-    const approvedRole =
-        user?.role === 'hotel_admin' || user?.role === 'hotel_staff';
+    const approvedRole = canAccessHotelPortal(user);
 
     return (
         <div className="space-y-6">
@@ -41,7 +42,20 @@ export default function HotelPortalHomePage() {
             {!loading && !error && hotels.length === 0 && (
                 <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
                     <Building2 className="w-8 h-8 text-slate-300 mx-auto mb-3" />
-                    {pending ? (
+                    {isSuperAdmin ? (
+                        <>
+                            <p className="font-semibold text-brand-dark">No properties registered yet</p>
+                            <p className="text-sm text-slate-600 mt-2 max-w-md mx-auto">
+                                Add or approve a direct property under Super Admin → Hotels & Partners to manage it inside the Hotel Extranet.
+                            </p>
+                            <Link
+                                href="/admin/partners?tab=hotels"
+                                className="inline-block mt-4 text-sm font-semibold text-brand-primary hover:underline"
+                            >
+                                Open Hotels & Partners
+                            </Link>
+                        </>
+                    ) : pending ? (
                         <>
                             <p className="font-semibold text-brand-dark">Partner request pending</p>
                             <p className="text-sm text-slate-600 mt-2 max-w-md mx-auto">

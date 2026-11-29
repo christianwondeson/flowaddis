@@ -9,6 +9,7 @@ import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
+import { isAdminRole } from '@/lib/auth/admin-utils';
 import { toast } from 'sonner';
 
 type HotelOption = {
@@ -82,8 +83,15 @@ export function AssignHotelAdminModal({
         setCreateName(req?.hotelName?.trim() || '');
         setCreateCity(req?.city?.trim() || '');
         setCreateLocation(req?.kyc?.businessAddress || '');
-        setCreateLatitude((req?.kyc as any)?.latitude != null ? String((req?.kyc as any).latitude) : '');
-        setCreateLongitude((req?.kyc as any)?.longitude != null ? String((req?.kyc as any).longitude) : '');
+        const kycCoords = req?.kyc as
+            | { latitude?: unknown; longitude?: unknown }
+            | undefined;
+        setCreateLatitude(
+            kycCoords?.latitude != null ? String(kycCoords.latitude) : '',
+        );
+        setCreateLongitude(
+            kycCoords?.longitude != null ? String(kycCoords.longitude) : '',
+        );
         setCreateBrand('');
         setMembershipRole('hotel_admin');
         // Default off  publish requires business license on the hotel record.
@@ -167,6 +175,7 @@ export function AssignHotelAdminModal({
 
     const assign = async (targetHotelId: string) => {
         if (!user) return;
+        const preserveSuperAdmin = isAdminRole(user);
         const headers = await authHeaders();
         const res = await fetch('/api/admin/hotel-memberships', {
             method: 'POST',
@@ -175,7 +184,7 @@ export function AssignHotelAdminModal({
                 hotelId: targetHotelId,
                 firebaseUid: user.id,
                 role: membershipRole,
-                setFirestoreRole: true,
+                setFirestoreRole: !preserveSuperAdmin,
                 startTrial: false,
             }),
         });
@@ -186,7 +195,7 @@ export function AssignHotelAdminModal({
             );
         }
 
-        if (db) {
+        if (db && !preserveSuperAdmin) {
             await updateDoc(doc(db, 'users', user.id), {
                 hotelPartnerStatus: 'approved',
                 updatedAt: serverTimestamp(),

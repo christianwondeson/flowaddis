@@ -7,12 +7,11 @@ import { getDoc, getDocFromServer } from 'firebase/firestore';
  */
 export async function getUserDocSnapshotPreferServer(
     ref: DocumentReference,
-    timeoutMs = 1500,
+    timeoutMs = 5000,
 ): Promise<DocumentSnapshot> {
     try {
-        // Fast race: attempt fresh server fetch with a fast timeout (default: 1.5s).
-        // If server is slow, unreachable, or high-latency, fall back to local cache immediately
-        // so authentication verification is blazing fast and never hangs.
+        // Attempt fresh server fetch first so role/adminStatus updates apply immediately on login.
+        // Fall back to local cache only on real network unavailability or >5s timeout.
         return await Promise.race([
             getDocFromServer(ref),
             new Promise<never>((_, reject) =>

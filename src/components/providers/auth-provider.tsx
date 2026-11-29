@@ -39,7 +39,7 @@ import { toast } from 'sonner';
 
 import { APP_CONSTANTS } from '@/lib/constants';
 import { validatePasswordStrength } from '@/lib/password-policy';
-import { parseUserRole } from '@/lib/auth-helpers';
+import { parseHotelPartnerStatus, parseUserRole } from '@/lib/auth-helpers';
 // import { setAuthCookie, clearAuthCookie, deleteAuthCookie } from '@/lib/utils/cookies'; // Deprecated in favor of HttpOnly cookies
 import { useUserProfile } from '@/hooks/use-user-profile';
 import {
@@ -248,6 +248,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     if (userDoc.exists()) {
                         const userData = userDoc.data();
                         const role: UserRole = parseUserRole(userData.role);
+                        const rawAdminStatus =
+                            typeof userData.adminStatus === 'string'
+                                ? userData.adminStatus.toLowerCase().trim()
+                                : 'none';
+                        const normalizedAdminStatus: User['adminStatus'] =
+                            rawAdminStatus === 'pending' ||
+                            rawAdminStatus === 'approved' ||
+                            rawAdminStatus === 'rejected'
+                                ? rawAdminStatus
+                                : 'none';
 
                         const myPromo =
                             (userData.myPromoCode as string) ||
@@ -261,8 +271,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                             emailVerified: firebaseUser.emailVerified,
                             name: userData.name || firebaseUser.displayName || '',
                             phone: userData.phone,
-                            adminStatus: userData.adminStatus || 'none',
-                            hotelPartnerStatus: userData.hotelPartnerStatus,
+                            adminStatus: normalizedAdminStatus,
+                            hotelPartnerStatus: parseHotelPartnerStatus(
+                                userData.hotelPartnerStatus,
+                            ),
                             hotelPartnerRequest: userData.hotelPartnerRequest,
                             referralCode: myPromo,
                             myPromoCode: myPromo,

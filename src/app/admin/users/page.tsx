@@ -264,11 +264,20 @@ export default function UsersPage() {
             } else if (editForm.accountStatus === 'admin_pending') {
                 updates.adminStatus = 'pending';
             } else if (editForm.accountStatus === 'active') {
-                if (userToEdit.hotelPartnerStatus === 'pending') {
-                    updates.hotelPartnerStatus = 'approved';
-                }
-                if (userToEdit.adminStatus === 'pending') {
+                if (editForm.role === 'admin') {
                     updates.adminStatus = 'approved';
+                } else if (userToEdit.adminStatus === 'pending') {
+                    updates.adminStatus = 'approved';
+                }
+                if (
+                    userToEdit.hotelPartnerStatus === 'pending' ||
+                    userToEdit.hotelPartnerStatus === 'rejected'
+                ) {
+                    updates.hotelPartnerStatus =
+                        editForm.role === 'hotel_admin' ||
+                        editForm.role === 'hotel_staff'
+                            ? 'approved'
+                            : 'none';
                 }
             }
 
@@ -288,14 +297,19 @@ export default function UsersPage() {
                                   editForm.accountStatus === 'partner_pending'
                                       ? 'pending'
                                       : editForm.accountStatus === 'active' &&
-                                          u.hotelPartnerStatus === 'pending'
-                                        ? 'approved'
+                                          (u.hotelPartnerStatus === 'pending' ||
+                                              u.hotelPartnerStatus === 'rejected')
+                                        ? editForm.role === 'hotel_admin' ||
+                                          editForm.role === 'hotel_staff'
+                                            ? 'approved'
+                                            : 'none'
                                         : u.hotelPartnerStatus,
                               adminStatus:
                                   editForm.accountStatus === 'admin_pending'
                                       ? 'pending'
                                       : editForm.accountStatus === 'active' &&
-                                          u.adminStatus === 'pending'
+                                          (editForm.role === 'admin' ||
+                                              u.adminStatus === 'pending')
                                         ? 'approved'
                                         : u.adminStatus,
                           }

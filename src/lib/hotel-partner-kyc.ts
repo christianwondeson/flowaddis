@@ -193,12 +193,18 @@ export function isHotelPartnerAwaitingApproval(
 }
 
 /**
- * Hotel extranet only after Super Admin approval + operator role.
- * Legacy operators without hotelPartnerStatus still allowed.
+ * Hotel extranet is unlocked for approved Super Admins and approved hotel operators.
+ * Legacy operators without hotelPartnerStatus remain allowed; pending/rejected admins are blocked.
  */
 export function isHotelPortalUnlocked(user: User | null | undefined): boolean {
     if (!user) return false;
-    if (user.role === 'admin') return true;
+    if (user.role === 'admin') {
+        const s =
+            typeof user.adminStatus === 'string'
+                ? user.adminStatus.toLowerCase().trim()
+                : 'none';
+        return s !== 'pending' && s !== 'rejected';
+    }
     if (user.role !== 'hotel_admin' && user.role !== 'hotel_staff') return false;
     const s = user.hotelPartnerStatus;
     if (s === 'pending' || s === 'draft' || s === 'rejected') return false;

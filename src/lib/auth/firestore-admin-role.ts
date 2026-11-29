@@ -8,7 +8,7 @@ export function isApprovedFirestoreAdmin(
     if (role !== 'admin') {
         return false;
     }
-    const s = adminStatus;
+    const s = typeof adminStatus === 'string' ? adminStatus.toLowerCase().trim() : undefined;
     if (s === 'pending' || s === 'rejected') {
         return false;
     }
@@ -20,7 +20,14 @@ export function normalizeFirestoreRole(raw: unknown): string | undefined {
         return undefined;
     }
     const t = raw.toLowerCase().trim();
-    if (t === 'admin') return 'admin';
+    if (
+        t === 'admin' ||
+        t === 'super_admin' ||
+        t === 'super-admin' ||
+        t === 'superadmin'
+    ) {
+        return 'admin';
+    }
     if (t === 'hotel_admin') return 'hotel_admin';
     if (t === 'hotel_staff') return 'hotel_staff';
     if (t === 'user') return 'user';

@@ -77,19 +77,6 @@ export function getPostLoginPath(role: UserRole, redirectFromQuery: string | nul
 
     if (shouldHonorPostLoginRedirect(from)) {
         if (from.startsWith('/admin') && !canEnterAdminPath(role, from)) {
-            // Map legacy /admin/hotel/* bookmarks for Super Admin → inventory.
-            if (
-                role === 'admin' &&
-                (from === '/admin/hotel' || from.startsWith('/admin/hotel/'))
-            ) {
-                if (from === '/admin/hotel' || from === '/admin/hotel/') {
-                    return '/admin/partners?tab=hotels';
-                }
-                return (
-                    from.replace(/^\/admin\/hotel/, '/admin/inventory') ||
-                    '/admin/partners?tab=hotels'
-                );
-            }
             return defaultHomeForRole(role);
         }
         /** Middleware may send admins to /dashboard  always prefer their console home */
@@ -110,9 +97,18 @@ export function getPostLoginPath(role: UserRole, redirectFromQuery: string | nul
  * (draft → finish signup, pending → waiting room).
  */
 export function getPostAuthPath(
-    user: Pick<User, 'role'> & { hotelPartnerStatus?: HotelPartnerStatus | null },
+    user: Pick<User, 'role' | 'adminStatus'> & {
+        hotelPartnerStatus?: HotelPartnerStatus | null;
+    },
     redirectFromQuery?: string | null,
 ): string {
+    if (
+        user.role === 'admin' &&
+        user.adminStatus !== 'pending' &&
+        user.adminStatus !== 'rejected'
+    ) {
+        return getPostLoginPath(user.role, redirectFromQuery);
+    }
     const status = user.hotelPartnerStatus;
     if (status === 'draft') return '/signup?type=hotel_partner';
     if (status === 'pending') return '/partner/pending';

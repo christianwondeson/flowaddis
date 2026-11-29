@@ -11,6 +11,7 @@ import { HotelPortalSidebar } from '@/components/hotel-portal/hotel-portal-sideb
 import { HotelAccessGate } from '@/components/hotel-portal/hotel-access-gate';
 import { HotelBillingBanner } from '@/components/hotel-portal/hotel-billing-banner';
 import { useAuth } from '@/components/providers/auth-provider';
+import { canAccessSuperAdmin } from '@/lib/auth/admin-utils';
 import { getHotelBrandLabel, getHotelCoverUrl } from '@/lib/hotel-brand';
 import { clsx } from 'clsx';
 
@@ -26,14 +27,17 @@ function HotelExtranetChrome({ children }: { children: React.ReactNode }) {
     const [collapsed, setCollapsed] = useState(false);
 
     useEffect(() => {
-        try {
-            const saved = localStorage.getItem('bookaddis-hotel-sidebar-collapsed');
-            if (saved === 'true') {
-                setCollapsed(true);
+        const frameId = requestAnimationFrame(() => {
+            try {
+                const saved = localStorage.getItem('bookaddis-hotel-sidebar-collapsed');
+                if (saved === 'true') {
+                    setCollapsed(true);
+                }
+            } catch {
+                /* noop */
             }
-        } catch {
-            /* noop */
-        }
+        });
+        return () => cancelAnimationFrame(frameId);
     }, []);
 
     const toggleCollapse = () => {
@@ -136,12 +140,23 @@ function HotelExtranetChrome({ children }: { children: React.ReactNode }) {
                     >
                         <div className="text-right hidden sm:block">
                             <div className="text-sm font-extrabold text-brand-dark">
-                                {user?.name || 'Hotel Admin'}
+                                {user?.name ||
+                                    (canAccessSuperAdmin(user)
+                                        ? 'Super Admin'
+                                        : 'Hotel Admin')}
                             </div>
-                            <div className="text-xs text-gray-500">{user?.email}</div>
+                            <div className="text-xs text-gray-500">
+                                {canAccessSuperAdmin(user)
+                                    ? `Super Admin · ${user?.email || ''}`
+                                    : user?.email}
+                            </div>
                         </div>
                         <div className="w-10 h-10 rounded-full bg-brand-primary/10 flex items-center justify-center text-brand-primary font-bold">
-                            {user?.name ? user.name[0].toUpperCase() : 'H'}
+                            {user?.name
+                                ? user.name[0].toUpperCase()
+                                : canAccessSuperAdmin(user)
+                                  ? 'A'
+                                  : 'H'}
                         </div>
                     </Link>
                 </header>

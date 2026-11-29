@@ -19,7 +19,14 @@ export type AdminStatus = typeof ADMIN_STATUS[keyof typeof ADMIN_STATUS];
 export function parseUserRole(raw: unknown): UserRole {
     if (typeof raw !== 'string') return APP_CONSTANTS.ROLES.USER;
     const r = raw.toLowerCase().trim();
-    if (r === 'admin') return APP_CONSTANTS.ROLES.ADMIN;
+    if (
+        r === 'admin' ||
+        r === 'super_admin' ||
+        r === 'super-admin' ||
+        r === 'superadmin'
+    ) {
+        return APP_CONSTANTS.ROLES.ADMIN;
+    }
     if (r === 'hotel_admin') return APP_CONSTANTS.ROLES.HOTEL_ADMIN;
     if (r === 'hotel_staff') return APP_CONSTANTS.ROLES.HOTEL_STAFF;
     return APP_CONSTANTS.ROLES.USER;
@@ -37,6 +44,15 @@ export function isHotelPortalRole(user: User | null | undefined): boolean {
     return user?.role === 'hotel_admin' || user?.role === 'hotel_staff';
 }
 
+function normalizeAdminStatusValue(raw: unknown): AdminStatus {
+    if (typeof raw !== 'string') return ADMIN_STATUS.NONE;
+    const s = raw.toLowerCase().trim();
+    if (s === ADMIN_STATUS.APPROVED) return ADMIN_STATUS.APPROVED;
+    if (s === ADMIN_STATUS.PENDING) return ADMIN_STATUS.PENDING;
+    if (s === ADMIN_STATUS.REJECTED) return ADMIN_STATUS.REJECTED;
+    return ADMIN_STATUS.NONE;
+}
+
 /**
  * Type guard to check if admin status is approved
  * Treats undefined and 'none' as approved for backward compatibility
@@ -44,13 +60,12 @@ export function isHotelPortalRole(user: User | null | undefined): boolean {
 export function isAdminApproved(user: User | null | undefined): boolean {
     if (!user || !isAdminRole(user)) return false;
 
-    const status = user.adminStatus;
+    const status = normalizeAdminStatusValue(user.adminStatus);
 
-    // Approved statuses: 'approved', 'none', or undefined (backward compatibility)
+    // Approved statuses: 'approved' or 'none' (backward compatibility)
     return (
         status === ADMIN_STATUS.APPROVED ||
-        status === ADMIN_STATUS.NONE ||
-        status === undefined
+        status === ADMIN_STATUS.NONE
     );
 }
 
@@ -60,7 +75,7 @@ export function isAdminApproved(user: User | null | undefined): boolean {
 export function isAdminBlocked(user: User | null | undefined): boolean {
     if (!user || !isAdminRole(user)) return false;
 
-    const status = user.adminStatus;
+    const status = normalizeAdminStatusValue(user.adminStatus);
 
     // Blocked statuses: 'pending' or 'rejected'
     return (
@@ -75,12 +90,7 @@ export function isAdminBlocked(user: User | null | undefined): boolean {
 export function getAdminStatus(user: User | null | undefined): AdminStatus {
     if (!user || !isAdminRole(user)) return ADMIN_STATUS.NONE;
 
-    const status = user.adminStatus;
-
-    // Normalize undefined to 'none' for consistency
-    if (status === undefined) return ADMIN_STATUS.NONE;
-
-    return status;
+    return normalizeAdminStatusValue(user.adminStatus);
 }
 
 /**
@@ -121,8 +131,7 @@ export function canAccessAdmin(user: User | null | undefined): boolean {
 }
 
 /**
- * Hotel partner extranet (`/admin/hotel`)  hotel desk only.
- * Platform Super Admin manages inventory under `/admin/partners` (Hotels) instead.
+ * Hotel partner extranet role (`hotel_admin` / `hotel_staff` — distinct from Super Admin).
  */
 export function isHotelOperator(user: User | null | undefined): boolean {
     return user?.role === 'hotel_admin' || user?.role === 'hotel_staff';
@@ -130,8 +139,7 @@ export function isHotelOperator(user: User | null | undefined): boolean {
 
 /**
  * Hotel partner extranet (`/admin/hotel`).
- * Requires hotel_admin/hotel_staff AND not blocked by unfinished/rejected KYC.
- * Super Admin uses `/admin/partners`  not this portal.
+ * Allowed for approved Super Admins AND hotel operators not blocked by unfinished/rejected KYC.
  */
 export function canAccessHotelPortal(user: User | null | undefined): boolean {
     return isHotelPortalUnlocked(user);
