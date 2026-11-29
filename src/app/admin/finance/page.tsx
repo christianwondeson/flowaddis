@@ -23,13 +23,16 @@ import {
     Building2,
     RefreshCw,
     ExternalLink,
+    Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import {
     AdminFinanceFilters,
     type FinanceStatusFilter,
 } from '@/components/admin/admin-finance-filters';
+import { getBillingMonthOptions } from '@/lib/billing-period';
 
 type CommissionInvoice = {
     id: string;
@@ -47,14 +50,27 @@ type CommissionInvoice = {
     booking_count?: number | null;
 };
 
+type AccruedByHotelRow = {
+    hotel_id: string;
+    hotel_name: string;
+    booking_count: number;
+    commission_amount: number;
+    currency: string;
+    commission_percent: number;
+};
+
 type Overview = {
     outstanding_total: number;
     uninvoiced_commission: number;
+    total_portfolio_owed?: number;
     paid_this_month: number;
     currency: string;
     unpaid_invoice_count: number;
     hotels_with_unpaid: number;
+    hotels_with_uninvoiced?: number;
     outstanding_invoices: CommissionInvoice[];
+    accrued_by_hotel?: AccruedByHotelRow[];
+    as_of?: string;
 };
 
 function formatPeriod(start?: string | null, end?: string | null) {
@@ -64,6 +80,16 @@ function formatPeriod(start?: string | null, end?: string | null) {
 
 export default function AdminFinancePage() {
     const searchParams = useSearchParams();
+    const monthOptions = useMemo(() => getBillingMonthOptions(new Date(), 6), []);
+    const [selectedMonthKey, setSelectedMonthKey] = useState(
+        () => monthOptions[0]?.key ?? '',
+    );
+    const selectedMonth = useMemo(
+        () =>
+            monthOptions.find((m) => m.key === selectedMonthKey) ??
+            monthOptions[0],
+        [monthOptions, selectedMonthKey],
+    );
     const [overview, setOverview] = useState<Overview | null>(null);
     const [invoices, setInvoices] = useState<CommissionInvoice[]>([]);
     const [status, setStatus] = useState<FinanceStatusFilter>('all');
@@ -73,6 +99,10 @@ export default function AdminFinancePage() {
     const [to, setTo] = useState('');
     const [searchQuery, setSearchQuery] = useState('');
     const [loading, setLoading] = useState(true);
+    const [generating, setGenerating] = useState(false);
+    const [generatingHotelId, setGeneratingHotelId] = useState<string | null>(
+        null,
+    );
     const [error, setError] = useState<string | null>(null);
     const [page, setPage] = useState(1);
 
@@ -90,8 +120,8 @@ export default function AdminFinancePage() {
             else if (status === 'overdue') qs.set('status', 'pending');
             if (year !== 'all') qs.set('year', String(year));
             if (hotelId) qs.set('hotelId', hotelId);
-            if (from) qs.set('from', new Date(`${from}T00:00:00`).toISOString());
-            if (to) qs.set('to', new Date(`${to}T23:59:59`).toISOString());
+            if (from) qs.set('from', from);
+            if (to) qs.set('to', to);
 
             const [ov, inv] = await Promise.all([
                 adminInventoryFetch<Overview>(
@@ -328,10 +358,46 @@ export default function AdminFinancePage() {
         },
     ];
 
+    const generateMonthlyInvoices = async (targetHotelId?: string) => {
+        if (!selectedMonth) return;
+        if (targetHotelId) setGeneratingHotelId(targetHotelId);
+        else setGenerating(true);
+        try {
+            const qs = new URLSearchParams({
+                from: selectedMonth.from,
+                to: selectedMonth.to,
+            });
+            if (targetHotelId) qs.set('hotelId', targetHotelId);
+            const res = await adminInventoryFetch<{
+                generated_count: number;
+                skipped_count: number;
+                total_amount: number;
+                currency: string;
+            }>(`billing/commission/generate?${qs.toString()}`, {
+                method: 'POST',
+            });
+            if (res.generated_count > 0) {
+                toast.success(
+                    `Generated ${res.generated_count} commission invoice${res.generated_count === 1 ? '' : 's'} (${res.currency} ${Number(res.total_amount).toLocaleString()}) for ${selectedMonth.label}.`,
+                );
+            } else {
+                toast.info(
+                    `No new uninvoiced stays due for ${selectedMonth.label}${res.skipped_count ? ` (${res.skipped_count} hotel${res.skipped_count === 1 ? '' : 's'} already invoiced)` : ''}.`,
+                );
+            }
+            void load();
+        } catch (e) {
+            toast.error((e as Error).message);
+        } finally {
+            setGenerating(false);
+            setGeneratingHotelId(null);
+        }
+    };
+
     return (
         <div className="space-y-8 w-full">
             {/* Header with Title & Action Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-extrabold text-brand-dark flex items-center gap-2">
                         <Wallet className="w-7 h-7 text-teal-700" />
@@ -342,7 +408,33 @@ export default function AdminFinancePage() {
                         and itemized booking statements across all partner hotels.
                     </p>
                 </div>
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <select
+                        aria-label="Invoice billing month"
+                        value={selectedMonthKey}
+                        onChange={(e) => setSelectedMonthKey(e.target.value)}
+                        className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700"
+                    >
+                        {monthOptions.map((m) => (
+                            <option key={m.key} value={m.key}>
+                                {m.label}
+                            </option>
+                        ))}
+                    </select>
+                    <Button
+                        type="button"
+                        size="sm"
+                        disabled={generating}
+                        onClick={() => void generateMonthlyInvoices(hotelId || undefined)}
+                        className="gap-2 rounded-xl bg-brand-primary hover:bg-brand-primary/90 text-white font-bold"
+                    >
+                        {generating ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                            <FileText className="w-4 h-4" />
+                        )}
+                        {generating ? 'Generating…' : 'Generate Monthly Invoices'}
+                    </Button>
                     <Button
                         type="button"
                         variant="outline"
@@ -376,7 +468,7 @@ export default function AdminFinancePage() {
 
             {/* Interactive Overview KPI Cards */}
             {overview ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <button
                         type="button"
                         onClick={() => setStatus((prev) => (prev === 'pending' ? 'all' : 'pending'))}
@@ -389,7 +481,7 @@ export default function AdminFinancePage() {
                     >
                         <div className="flex items-center justify-between">
                             <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-                                Outstanding Portfolio
+                                Pending Invoices
                             </p>
                             <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">
                                 Click to filter
@@ -407,16 +499,40 @@ export default function AdminFinancePage() {
                         </p>
                     </button>
 
-                    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                            Uninvoiced Stays
+                    <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-5 shadow-sm">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-teal-800">
+                            Accrued Uninvoiced Commission
                         </p>
                         <p className="text-2xl font-black text-brand-dark mt-2">
                             {overview.currency}{' '}
                             {Number(overview.uninvoiced_commission).toLocaleString()}
                         </p>
+                        <p className="text-xs text-teal-800 mt-1">
+                            {overview.hotels_with_uninvoiced ??
+                                (overview.accrued_by_hotel?.length || 0)}{' '}
+                            hotel
+                            {(overview.hotels_with_uninvoiced ??
+                                (overview.accrued_by_hotel?.length || 0)) === 1
+                                ? ''
+                                : 's'}{' '}
+                            due through {overview.as_of || 'today'}
+                        </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Total Portfolio Owed
+                        </p>
+                        <p className="text-2xl font-black text-slate-900 mt-2">
+                            {overview.currency}{' '}
+                            {Number(
+                                overview.total_portfolio_owed ??
+                                    Number(overview.outstanding_total || 0) +
+                                        Number(overview.uninvoiced_commission || 0),
+                            ).toLocaleString()}
+                        </p>
                         <p className="text-xs text-slate-500 mt-1">
-                            Accrued from completed bookings, pending next monthly cycle
+                            Issued unpaid invoices + accrued uninvoiced stays
                         </p>
                     </div>
 
@@ -448,6 +564,94 @@ export default function AdminFinancePage() {
                     </button>
                 </div>
             ) : null}
+
+            {/* Accrued Pay-at-Property Commission Due by Hotel (Not Yet Invoiced) */}
+            {overview?.accrued_by_hotel && overview.accrued_by_hotel.length > 0 && (
+                <section className="space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <h2 className="text-sm font-bold uppercase tracking-wide text-teal-800 flex items-center gap-2">
+                            <Building2 className="w-4 h-4 text-teal-700" />
+                            Accrued Commission Due by Hotel — Not Yet Invoiced (
+                            {overview.accrued_by_hotel.length})
+                        </h2>
+                        <span className="text-xs text-slate-500">
+                            Based on confirmed / stayed pay-at-property bookings through{' '}
+                            {overview.as_of || 'today'}
+                        </span>
+                    </div>
+                    <div className="rounded-2xl border border-teal-200 bg-white overflow-x-auto shadow-sm">
+                        <table className="w-full text-sm min-w-[680px]">
+                            <thead>
+                                <tr className="border-b border-slate-100 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
+                                    <th className="p-3.5">Hotel</th>
+                                    <th className="p-3.5">Eligible Bookings</th>
+                                    <th className="p-3.5">Commission Rate</th>
+                                    <th className="p-3.5 text-right">Accrued Owed</th>
+                                    <th className="p-3.5 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {overview.accrued_by_hotel.map((row) => {
+                                    const rowGenerating =
+                                        generatingHotelId === row.hotel_id;
+                                    const currentOpt = monthOptions[0];
+                                    return (
+                                        <tr
+                                            key={row.hotel_id}
+                                            className="hover:bg-teal-50/20"
+                                        >
+                                            <td className="p-3.5 font-bold text-slate-900">
+                                                {row.hotel_name}
+                                            </td>
+                                            <td className="p-3.5 text-slate-600">
+                                                {row.booking_count} booking
+                                                {row.booking_count === 1 ? '' : 's'}
+                                            </td>
+                                            <td className="p-3.5 text-slate-600">
+                                                {row.commission_percent}%
+                                            </td>
+                                            <td className="p-3.5 text-right font-extrabold text-brand-dark">
+                                                {row.currency}{' '}
+                                                {Number(
+                                                    row.commission_amount,
+                                                ).toLocaleString()}
+                                            </td>
+                                            <td className="p-3.5 text-right">
+                                                <div className="inline-flex items-center gap-2">
+                                                    <Link
+                                                        href={`/admin/statement?hotelId=${row.hotel_id}&from=${currentOpt?.from || ''}&to=${currentOpt?.to || ''}`}
+                                                        className="px-2.5 py-1 rounded-lg text-xs font-bold text-teal-700 bg-teal-50 border border-teal-200 hover:bg-teal-100"
+                                                    >
+                                                        Statement
+                                                    </Link>
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        disabled={
+                                                            generating || rowGenerating
+                                                        }
+                                                        onClick={() =>
+                                                            void generateMonthlyInvoices(
+                                                                row.hotel_id,
+                                                            )
+                                                        }
+                                                        className="h-7 px-2.5 rounded-lg text-xs font-bold"
+                                                    >
+                                                        {rowGenerating
+                                                            ? 'Generating…'
+                                                            : `Invoice (${selectedMonth?.key || 'Month'})`}
+                                                    </Button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            )}
 
             {/* Outstanding Alert Section if any */}
             {outstanding.length > 0 && (

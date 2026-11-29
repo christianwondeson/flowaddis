@@ -22,7 +22,11 @@ import {
     AdminFinanceFilters,
     type FinanceStatusFilter,
 } from '@/components/admin/admin-finance-filters';
-import { monthBounds } from '@/lib/admin-period-utils';
+import {
+    formatCommissionRateLabel,
+    getBillingMonthOptions,
+    type HotelAccruedSummary,
+} from '@/lib/billing-period';
 
 type CommissionInvoice = {
     id: string;
@@ -42,6 +46,11 @@ type CommissionInvoice = {
 type CommissionOutstanding = {
     has_unpaid: boolean;
     invoice: CommissionInvoice | null;
+    pending_invoices?: CommissionInvoice[];
+    pending_invoices_total?: number;
+    accrued?: HotelAccruedSummary;
+    total_owed?: number;
+    effective_commission_percent?: number;
 };
 
 type PayoutProfile = {
@@ -113,11 +122,16 @@ export default function HotelBillingPage() {
         null,
     );
 
-    const lastMonth = useMemo(() => {
-        const d = new Date();
-        d.setMonth(d.getMonth() - 1);
-        return monthBounds(d);
-    }, []);
+    const monthOptions = useMemo(() => getBillingMonthOptions(new Date(), 6), []);
+    const [selectedMonthKey, setSelectedMonthKey] = useState(
+        () => monthOptions[0]?.key ?? '',
+    );
+    const selectedMonth = useMemo(
+        () =>
+            monthOptions.find((m) => m.key === selectedMonthKey) ??
+            monthOptions[0],
+        [monthOptions, selectedMonthKey],
+    );
 
     const load = useCallback(async () => {
         if (!hotelId) return;
@@ -126,8 +140,8 @@ export default function HotelBillingPage() {
             const qs = new URLSearchParams({ limit: '100' });
             if (status !== 'all') qs.set('status', status);
             if (year !== 'all') qs.set('year', String(year));
-            if (from) qs.set('from', new Date(`${from}T00:00:00`).toISOString());
-            if (to) qs.set('to', new Date(`${to}T23:59:59`).toISOString());
+            if (from) qs.set('from', from);
+            if (to) qs.set('to', to);
 
             const [ov, inv, pending] = await Promise.all([
                 hotelAdminFetch<Overview>(`hotels/${hotelId}/billing`),
@@ -183,23 +197,33 @@ export default function HotelBillingPage() {
         }
     };
 
-    const generateLastMonth = async () => {
+    const generateSelectedMonth = async () => {
+        if (!selectedMonth) return;
         setGenerating(true);
         try {
-            const fromIso = lastMonth.start.toISOString();
-            const toIso = new Date(
-                lastMonth.end.getFullYear(),
-                lastMonth.end.getMonth(),
-                lastMonth.end.getDate(),
-                23,
-                59,
-                59,
-            ).toISOString();
-            await hotelAdminFetch(
-                `hotels/${hotelId}/billing/commission/generate?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`,
+            const res = await hotelAdminFetch<{
+                generated?: boolean;
+                already_exists?: boolean;
+                message?: string;
+            }>(
+                `hotels/${hotelId}/billing/commission/generate?from=${encodeURIComponent(selectedMonth.from)}&to=${encodeURIComponent(selectedMonth.to)}`,
                 { method: 'POST' },
             );
-            toast.success('Commission invoice generated.');
+            if (res.already_exists) {
+                toast.info(
+                    res.message ||
+                        `Commission invoice already exists for ${selectedMonth.label}.`,
+                );
+            } else if (res.generated === false) {
+                toast.info(
+                    res.message ||
+                        `No uninvoiced pay-at-property bookings due for ${selectedMonth.label}.`,
+                );
+            } else {
+                toast.success(
+                    `Commission invoice generated for ${selectedMonth.label}.`,
+                );
+            }
             void load();
         } catch (e) {
             toast.error((e as Error).message);
@@ -281,10 +305,19 @@ export default function HotelBillingPage() {
     const amountDue = pendingInvoices
         .filter((i) => selectedIds.has(i.id))
         .reduce((sum, i) => sum + Number(i.amount || 0), 0);
+    const accrued = overview?.commission?.accrued;
+    const pendingTotal =
+        overview?.commission?.pending_invoices_total ??
+        pendingInvoices.reduce((s, i) => s + Number(i.amount || 0), 0);
+    const totalOwed =
+        overview?.commission?.total_owed ??
+        pendingTotal + Number(accrued?.amount || 0);
     const currency =
+        accrued?.currency ||
         pendingInvoices[0]?.currency ||
         invoices[0]?.currency ||
         'ETB';
+    const currentMonthOption = monthOptions[0];
 
     const toggleSelect = (id: string) => {
         setSelectedIds((prev) => {
@@ -400,34 +433,114 @@ export default function HotelBillingPage() {
                 </p>
             </div>
 
-            <section className="space-y-3">
+            <section className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <h2 className="text-base font-bold text-amber-800">
-                        Outstanding balances
-                    </h2>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="rounded-xl"
-                        disabled={generating}
-                        onClick={() => void generateLastMonth()}
-                    >
-                        {generating ? (
-                            <>
-                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                Generating…
-                            </>
-                        ) : (
-                            'Generate last month invoice'
-                        )}
-                    </Button>
+                    <div>
+                        <h2 className="text-base font-bold text-amber-800">
+                            Outstanding & accrued balances
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                            Live pay-at-property commissions accrue through{' '}
+                            {accrued?.as_of || 'today'} even before the monthly
+                            invoice is issued.
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <select
+                            aria-label="Billing month to invoice"
+                            value={selectedMonthKey}
+                            onChange={(e) =>
+                                setSelectedMonthKey(e.target.value)
+                            }
+                            className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700"
+                        >
+                            {monthOptions.map((m) => (
+                                <option key={m.key} value={m.key}>
+                                    {m.label}
+                                </option>
+                            ))}
+                        </select>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="rounded-xl"
+                            disabled={generating}
+                            onClick={() => void generateSelectedMonth()}
+                        >
+                            {generating ? (
+                                <>
+                                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                    Generating…
+                                </>
+                            ) : (
+                                'Generate invoice'
+                            )}
+                        </Button>
+                    </div>
                 </div>
+
+                {overview ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                                Pending Invoices
+                            </p>
+                            <p className="text-xl font-black text-amber-950 mt-1">
+                                {currency}{' '}
+                                {Number(pendingTotal).toLocaleString()}
+                            </p>
+                            <p className="text-xs text-amber-800/80 mt-0.5">
+                                {pendingInvoices.length} unpaid issued invoice
+                                {pendingInvoices.length === 1 ? '' : 's'}
+                            </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-teal-800">
+                                Accrued Uninvoiced Commission
+                            </p>
+                            <p className="text-xl font-black text-brand-dark mt-1">
+                                {currency}{' '}
+                                {Number(accrued?.amount || 0).toLocaleString()}
+                            </p>
+                            <p className="text-xs text-teal-800 mt-0.5">
+                                {accrued?.booking_count || 0} booking
+                                {(accrued?.booking_count || 0) === 1 ? '' : 's'}
+                                {accrued && accrued.current_month_count > 0
+                                    ? ` · ${currency} ${Number(accrued.current_month_amount).toLocaleString()} this month`
+                                    : ''}{' '}
+                                ·{' '}
+                                <Link
+                                    href={`/admin/hotel/${hotelId}/statement?from=${currentMonthOption?.from || ''}&to=${currentMonthOption?.to || ''}`}
+                                    className="font-bold underline hover:text-teal-950"
+                                >
+                                    Statement
+                                </Link>
+                            </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                Total Commission Owed
+                            </p>
+                            <p className="text-xl font-black text-slate-900 mt-1">
+                                {currency} {Number(totalOwed).toLocaleString()}
+                            </p>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                                Issued pending invoices + accrued uninvoiced
+                                stays
+                            </p>
+                        </div>
+                    </div>
+                ) : null}
 
                 <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto">
                     {pendingInvoices.length === 0 ? (
                         <p className="p-4 text-sm text-slate-500">
-                            No outstanding commission invoices.
+                            {(accrued?.amount || 0) > 0
+                                ? `No issued unpaid commission invoices yet — ${currency} ${Number(accrued?.amount || 0).toLocaleString()} is accrued from uninvoiced stays and can be invoiced above.`
+                                : 'No outstanding commission invoices.'}
                         </p>
                     ) : (
                         <table className="w-full text-sm min-w-[720px]">
@@ -625,9 +738,10 @@ export default function HotelBillingPage() {
                 <p className="text-sm text-slate-500">
                     Bank details for prepaid net transfers. Commission rate:{' '}
                     <strong>
-                        {overview.payout_profile?.commission_percent
-                            ? `${Number(overview.payout_profile.commission_percent)}%`
-                            : '15% (default)'}
+                        {formatCommissionRateLabel(
+                            overview.payout_profile?.commission_percent,
+                            overview.commission?.effective_commission_percent,
+                        )}
                     </strong>
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

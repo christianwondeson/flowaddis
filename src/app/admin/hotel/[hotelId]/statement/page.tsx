@@ -41,6 +41,8 @@ type StatementRow = {
     currency: string;
     stay_outcome_at?: string | null;
     hotel_invoice_id?: string | null;
+    settlement_model?: string | null;
+    billable_to_invoice?: boolean;
     dispute_status?: 'disputed' | 'resolved' | 'rejected' | null;
     dispute_reason?: string | null;
     disputed_at?: string | null;
@@ -52,6 +54,9 @@ type Statement = {
     period_end: string;
     items: StatementRow[];
     commission_total: number;
+    payable_commission_total?: number;
+    prepaid_commission_total?: number;
+    effective_commission_percent?: number;
     currency: string;
     stayed_count: number;
 };
@@ -149,10 +154,8 @@ export default function HotelStatementPage() {
         setLoading(true);
         setError(null);
         try {
-            const fromIso = new Date(`${from}T00:00:00`).toISOString();
-            const toIso = new Date(`${to}T23:59:59`).toISOString();
             const data = await hotelAdminFetch<Statement>(
-                `hotels/${hotelId}/billing/commission/statement?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`,
+                `hotels/${hotelId}/billing/commission/statement?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
                 undefined,
                 'Loading statement…',
             );
@@ -347,13 +350,23 @@ export default function HotelStatementPage() {
             header: `Commission amount (${statement?.currency || 'ETB'})`,
             align: 'right',
             cell: (r) => (
-                <span className="font-semibold text-sm text-slate-900">
-                    {r.currency}{' '}
-                    {Number(r.commission_amount).toLocaleString(undefined, {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                    })}
-                </span>
+                <div className="text-right">
+                    <span className="font-semibold text-sm text-slate-900 block">
+                        {r.currency}{' '}
+                        {Number(r.commission_amount).toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                        })}
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                        {r.settlement_model === 'prepaid'
+                            ? 'Prepaid (net)'
+                            : 'Pay at property'}
+                        {r.commission_percent != null
+                            ? ` · ${Number(r.commission_percent)}%`
+                            : ''}
+                    </span>
+                </div>
             ),
         },
         {
@@ -525,20 +538,51 @@ export default function HotelStatementPage() {
                             </strong>
                         </div>
                     </div>
-                    <div className="text-right">
-                        <span className="text-xs text-slate-400 block uppercase font-bold">
-                            Total Commission Due
-                        </span>
-                        <span className="text-lg font-extrabold text-teal-800">
-                            {statement.currency}{' '}
-                            {Number(statement.commission_total).toLocaleString(
-                                undefined,
-                                {
+                    <div className="flex flex-wrap items-center gap-6 text-right">
+                        {statement.effective_commission_percent != null ? (
+                            <div>
+                                <span className="text-xs text-slate-400 block uppercase font-bold">
+                                    Rate
+                                </span>
+                                <span className="text-sm font-bold text-slate-700">
+                                    {Number(
+                                        statement.effective_commission_percent,
+                                    )}
+                                    %
+                                </span>
+                            </div>
+                        ) : null}
+                        {(statement.prepaid_commission_total ?? 0) > 0 ? (
+                            <div>
+                                <span className="text-xs text-slate-400 block uppercase font-bold">
+                                    Prepaid Deducted
+                                </span>
+                                <span className="text-sm font-bold text-slate-700">
+                                    {statement.currency}{' '}
+                                    {Number(
+                                        statement.prepaid_commission_total,
+                                    ).toLocaleString(undefined, {
+                                        minimumFractionDigits: 2,
+                                        maximumFractionDigits: 2,
+                                    })}
+                                </span>
+                            </div>
+                        ) : null}
+                        <div>
+                            <span className="text-xs text-slate-400 block uppercase font-bold">
+                                Payable Commission Due
+                            </span>
+                            <span className="text-lg font-extrabold text-teal-800">
+                                {statement.currency}{' '}
+                                {Number(
+                                    statement.payable_commission_total ??
+                                        statement.commission_total,
+                                ).toLocaleString(undefined, {
                                     minimumFractionDigits: 2,
                                     maximumFractionDigits: 2,
-                                },
-                            )}
-                        </span>
+                                })}
+                            </span>
+                        </div>
                     </div>
                 </div>
             ) : null}

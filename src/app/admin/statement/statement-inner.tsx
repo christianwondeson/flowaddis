@@ -13,7 +13,7 @@ import { AdminLoader, EmptyValue } from '@/components/ui/admin-loader';
 import { formatAdminDate } from '@/lib/admin-date-format';
 import { cn } from '@/lib/utils';
 import { AdminPeriodRangeFilter } from '@/components/admin/admin-period-range-filter';
-import { defaultLastMonthRange } from '@/lib/admin-period-utils';
+import { billingMonthBounds } from '@/lib/billing-period';
 import {
     Select,
     SelectContent,
@@ -33,8 +33,10 @@ type StatementRow = {
     result: 'pending' | 'stayed' | 'cancelled' | 'no_show';
     original_amount: number;
     commission_amount: number;
+    commission_percent?: number | null;
     currency: string;
     settlement_model?: string | null;
+    billable_to_invoice?: boolean;
 };
 
 type Statement = {
@@ -42,6 +44,9 @@ type Statement = {
     period_end: string;
     items: StatementRow[];
     commission_total: number;
+    payable_commission_total?: number;
+    prepaid_commission_total?: number;
+    effective_commission_percent?: number;
     currency: string;
     stayed_count: number;
 };
@@ -77,7 +82,7 @@ function resultBadge(result: StatementRow['result']) {
 
 export default function AdminStatementInner() {
     const searchParams = useSearchParams();
-    const defaultPeriod = useMemo(() => defaultLastMonthRange(), []);
+    const defaultPeriod = useMemo(() => billingMonthBounds(new Date()), []);
 
     const [from, setFrom] = useState(
         searchParams.get('from') || defaultPeriod.from,
@@ -113,8 +118,8 @@ export default function AdminStatementInner() {
         setError(null);
         try {
             const qs = new URLSearchParams({
-                from: new Date(`${from}T00:00:00`).toISOString(),
-                to: new Date(`${to}T23:59:59`).toISOString(),
+                from,
+                to,
             });
             if (hotelId) qs.set('hotelId', hotelId);
             const data = await adminInventoryFetch<Statement>(
@@ -210,12 +215,34 @@ export default function AdminStatementInner() {
             ),
         },
         {
+            id: 'settlement_model',
+            header: 'Payment model',
+            cell: (r) => (
+                <span
+                    className={cn(
+                        'inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold',
+                        r.settlement_model === 'prepaid'
+                            ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                            : 'bg-amber-50 text-amber-800 border border-amber-200',
+                    )}
+                >
+                    {r.settlement_model === 'prepaid'
+                        ? 'Prepaid (net)'
+                        : 'Pay at property'}
+                </span>
+            ),
+        },
+        {
             id: 'commission',
             header: 'Commission',
             align: 'right',
             cell: (r) => (
                 <span className="font-semibold text-brand-dark">
-                    {r.currency} {Number(r.commission_amount).toLocaleString()}
+                    {r.currency}{' '}
+                    {Number(r.commission_amount).toLocaleString(undefined, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                    })}
                 </span>
             ),
         },
@@ -275,16 +302,35 @@ export default function AdminStatementInner() {
             ) : null}
 
             {statement && !loading ? (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-2">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-3">
                     <span>
                         <strong>{statement.stayed_count}</strong> stayed ·{' '}
                         {formatAdminDate(statement.period_start)} –{' '}
                         {formatAdminDate(statement.period_end)}
                     </span>
-                    <span className="font-extrabold text-brand-dark">
-                        Commission total: {statement.currency}{' '}
-                        {Number(statement.commission_total).toLocaleString()}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-4">
+                        {(statement.prepaid_commission_total ?? 0) > 0 ? (
+                            <span className="text-xs font-semibold text-slate-600">
+                                Prepaid deducted: {statement.currency}{' '}
+                                {Number(
+                                    statement.prepaid_commission_total,
+                                ).toLocaleString(undefined, {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                })}
+                            </span>
+                        ) : null}
+                        <span className="font-extrabold text-brand-dark">
+                            Payable commission owed: {statement.currency}{' '}
+                            {Number(
+                                statement.payable_commission_total ??
+                                    statement.commission_total,
+                            ).toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                            })}
+                        </span>
+                    </div>
                 </div>
             ) : null}
 
