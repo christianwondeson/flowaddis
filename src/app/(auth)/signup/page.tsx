@@ -713,19 +713,35 @@ function SignUpContent() {
                 )}
 
                 {accountType === 'guest' && step === 1 && (
-                    <CredentialsFields
-                        name={name}
-                        setName={setName}
-                        email={email}
-                        setEmail={setEmail}
-                        password={password}
-                        setPassword={setPassword}
-                        confirmPassword={confirmPassword}
-                        setConfirmPassword={setConfirmPassword}
-                        referralCode={referralCode}
-                        setReferralCode={setReferralCode}
-                        showReferral
-                    />
+                    <div className="space-y-4">
+                        <CredentialsFields
+                            name={name}
+                            setName={setName}
+                            email={email}
+                            setEmail={setEmail}
+                            password={password}
+                            setPassword={setPassword}
+                            confirmPassword={confirmPassword}
+                            setConfirmPassword={setConfirmPassword}
+                            referralCode={referralCode}
+                            setReferralCode={setReferralCode}
+                            showReferral
+                        />
+                        <div className="relative my-2">
+                            <div className="absolute inset-0 flex items-center">
+                                <div className="w-full border-t border-slate-200 dark:border-slate-800" />
+                            </div>
+                            <div className="relative flex justify-center text-xs">
+                                <span className="px-3 bg-white dark:bg-slate-900 text-slate-400 font-medium">
+                                    Or continue with
+                                </span>
+                            </div>
+                        </div>
+                        <GoogleButton
+                            loading={googleSubmitting || loading}
+                            onClick={() => void handleGoogleSignUp()}
+                        />
+                    </div>
                 )}
 
                 {accountType === 'guest' && step === 2 && (
@@ -733,10 +749,6 @@ function SignUpContent() {
                         <p className="text-sm text-slate-600">
                             Confirm you are not a robot, then create your guest account.
                         </p>
-                        <GoogleButton
-                            loading={googleSubmitting || loading}
-                            onClick={() => void handleGoogleSignUp()}
-                        />
                         <div
                             id="recaptcha-container"
                             className="flex justify-center overflow-hidden rounded-lg min-h-[78px]"

@@ -7,6 +7,7 @@ import L from 'leaflet';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
+import { formatCurrency } from '@/lib/currency';
 
 if (typeof window !== 'undefined') {
   // @ts-expect-error leaflet default icon
@@ -101,6 +102,8 @@ function createPriceIcon(m: PriceMarker): L.DivIcon {
   const scale = route ? 'scale(1.08)' : hovered ? 'scale(1.05)' : 'scale(1)';
   const zIndex = route ? 2000 : hovered ? 1500 : 1;
 
+  const priceLabel = m.price > 0 ? formatCurrency(Math.round(m.price), 'ETB') : 'View';
+
   return L.divIcon({
     className: 'price-marker',
     html: `
@@ -120,7 +123,7 @@ function createPriceIcon(m: PriceMarker): L.DivIcon {
           transition:transform 0.2s ease;
           ${pulseStyle}
         ">
-          US$${Math.round(m.price)}
+          ${priceLabel}
         </div>
         <div style="
           width:0;height:0;
@@ -186,7 +189,9 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
                   {m.image && <img src={m.image} alt={m.name} className="w-16 h-16 object-cover rounded" />}
                   <div>
                     <div className="font-bold text-sm line-clamp-2">{m.name}</div>
-                    <div className="text-brand-primary font-extrabold">${m.price.toFixed(0)}</div>
+                    <div className="text-brand-primary font-extrabold">
+                      {m.price > 0 ? formatCurrency(Math.round(m.price), 'ETB') : 'View rates'}
+                    </div>
                   </div>
                 </div>
                 <Button
