@@ -53,8 +53,8 @@ export const UserMenu: React.FC<UserMenuProps> = ({ isHomePage, scrolled }) => {
     }
 
     const isAdmin = canAccessAdmin(user);
-    const isHotelAdmin = user.role === 'hotel_admin' || canAccessHotelPortal(user);
-    const isHotelStaff = user.role === 'hotel_staff';
+    const isHotelAdmin = user.role === 'hotel_admin' && canAccessHotelPortal(user);
+    const isHotelStaff = user.role === 'hotel_staff' && canAccessHotelPortal(user);
 
     return (
         <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>

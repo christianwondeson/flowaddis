@@ -187,7 +187,7 @@ export const Header: React.FC = () => {
                                                 <Button variant="outline" className="w-full justify-center">{t('nav.dashboard')}</Button>
                                             </Link>
                                         )}
-                                        {canAccessHotelPortal(user) && (
+                                        {!canAccessAdmin(user) && canAccessHotelPortal(user) && (
                                             <Link href="/admin/hotel" onClick={() => setIsMenuOpen(false)}>
                                                 <Button variant="outline" className="w-full justify-center">Hotel Extranet</Button>
                                             </Link>
