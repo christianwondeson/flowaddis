@@ -123,9 +123,11 @@ export default function HotelBillingPage() {
     );
 
     const monthOptions = useMemo(() => getBillingMonthOptions(new Date(), 6), []);
-    const [selectedMonthKey, setSelectedMonthKey] = useState(
-        () => monthOptions[0]?.key ?? '',
-    );
+    const [selectedMonthKey, setSelectedMonthKey] = useState(() => {
+        const day = new Date().getDate();
+        if (day <= 7 && monthOptions[1]) return monthOptions[1].key;
+        return monthOptions[0]?.key ?? '';
+    });
     const selectedMonth = useMemo(
         () =>
             monthOptions.find((m) => m.key === selectedMonthKey) ??

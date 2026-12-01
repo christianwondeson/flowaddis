@@ -81,9 +81,11 @@ function formatPeriod(start?: string | null, end?: string | null) {
 export default function AdminFinancePage() {
     const searchParams = useSearchParams();
     const monthOptions = useMemo(() => getBillingMonthOptions(new Date(), 6), []);
-    const [selectedMonthKey, setSelectedMonthKey] = useState(
-        () => monthOptions[0]?.key ?? '',
-    );
+    const [selectedMonthKey, setSelectedMonthKey] = useState(() => {
+        const day = new Date().getDate();
+        if (day <= 7 && monthOptions[1]) return monthOptions[1].key;
+        return monthOptions[0]?.key ?? '';
+    });
     const selectedMonth = useMemo(
         () =>
             monthOptions.find((m) => m.key === selectedMonthKey) ??
@@ -370,6 +372,7 @@ export default function AdminFinancePage() {
             if (targetHotelId) qs.set('hotelId', targetHotelId);
             const res = await adminInventoryFetch<{
                 generated_count: number;
+                already_invoiced_count?: number;
                 skipped_count: number;
                 total_amount: number;
                 currency: string;
@@ -380,9 +383,13 @@ export default function AdminFinancePage() {
                 toast.success(
                     `Generated ${res.generated_count} commission invoice${res.generated_count === 1 ? '' : 's'} (${res.currency} ${Number(res.total_amount).toLocaleString()}) for ${selectedMonth.label}.`,
                 );
+            } else if ((res.already_invoiced_count ?? 0) > 0) {
+                toast.info(
+                    `All ${res.already_invoiced_count} hotel${res.already_invoiced_count === 1 ? '' : 's'} already invoiced for ${selectedMonth.label}.`,
+                );
             } else {
                 toast.info(
-                    `No new uninvoiced stays due for ${selectedMonth.label}${res.skipped_count ? ` (${res.skipped_count} hotel${res.skipped_count === 1 ? '' : 's'} already invoiced)` : ''}.`,
+                    `No uninvoiced billable stays found for ${selectedMonth.label}${res.skipped_count ? ` (${res.skipped_count} hotel${res.skipped_count === 1 ? '' : 's'} had no uninvoiced stays due)` : ''}.`,
                 );
             }
             void load();
