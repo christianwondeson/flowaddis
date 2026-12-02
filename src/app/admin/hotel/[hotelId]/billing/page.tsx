@@ -140,7 +140,11 @@ export default function HotelBillingPage() {
         setLoading(true);
         try {
             const qs = new URLSearchParams({ limit: '100' });
-            if (status !== 'all') qs.set('status', status);
+            if (status === 'pending' || status === 'paid') {
+                qs.set('status', status);
+            } else if (status === 'overdue') {
+                qs.set('status', 'pending');
+            }
             if (year !== 'all') qs.set('year', String(year));
             if (from) qs.set('from', from);
             if (to) qs.set('to', to);
@@ -155,7 +159,17 @@ export default function HotelBillingPage() {
                 ),
             ]);
             setOverview(ov);
-            setInvoices(inv.items || []);
+            const rawItems = inv.items || [];
+            const now = new Date();
+            setInvoices(
+                status === 'overdue'
+                    ? rawItems.filter(
+                          (i) =>
+                              i.status !== 'paid' &&
+                              Boolean(i.due_by && new Date(i.due_by) < now),
+                      )
+                    : rawItems,
+            );
             setPendingInvoices(pending.items || []);
             setPage(1);
             const pendingIds = (pending.items || []).map((i) => i.id);
@@ -514,7 +528,13 @@ export default function HotelBillingPage() {
                                     : ''}{' '}
                                 ·{' '}
                                 <Link
-                                    href={`/admin/hotel/${hotelId}/statement?from=${currentMonthOption?.from || ''}&to=${currentMonthOption?.to || ''}`}
+                                    href={`/admin/hotel/${hotelId}/statement?from=${
+                                        selectedMonth?.from &&
+                                        currentMonthOption?.from &&
+                                        selectedMonth.from < currentMonthOption.from
+                                            ? selectedMonth.from
+                                            : currentMonthOption?.from || ''
+                                    }&to=${currentMonthOption?.to || ''}`}
                                     className="font-bold underline hover:text-teal-950"
                                 >
                                     Statement

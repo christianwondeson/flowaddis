@@ -602,6 +602,12 @@ export default function AdminFinancePage() {
                                     const rowGenerating =
                                         generatingHotelId === row.hotel_id;
                                     const currentOpt = monthOptions[0];
+                                    const statementFrom =
+                                        selectedMonth?.from &&
+                                        currentOpt?.from &&
+                                        selectedMonth.from < currentOpt.from
+                                            ? selectedMonth.from
+                                            : currentOpt?.from || '';
                                     return (
                                         <tr
                                             key={row.hotel_id}
@@ -626,7 +632,7 @@ export default function AdminFinancePage() {
                                             <td className="p-3.5 text-right">
                                                 <div className="inline-flex items-center gap-2">
                                                     <Link
-                                                        href={`/admin/statement?hotelId=${row.hotel_id}&from=${currentOpt?.from || ''}&to=${currentOpt?.to || ''}`}
+                                                        href={`/admin/statement?hotelId=${row.hotel_id}&from=${statementFrom}&to=${currentOpt?.to || ''}`}
                                                         className="px-2.5 py-1 rounded-lg text-xs font-bold text-teal-700 bg-teal-50 border border-teal-200 hover:bg-teal-100"
                                                     >
                                                         Statement

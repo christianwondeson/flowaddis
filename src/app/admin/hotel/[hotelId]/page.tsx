@@ -270,7 +270,7 @@ export default function HotelDashboardPage() {
 
     // Dynamic metrics calculated from filteredBookings for instant interactivity
     const dynamicMetrics = useMemo(() => {
-        const commPct = data?.commission_percent ?? 12;
+        const commPct = data?.commission_percent ?? 10;
         if (!isFilterActive && data) {
             return {
                 confirmedRev: data.revenue_confirmed || 0,
