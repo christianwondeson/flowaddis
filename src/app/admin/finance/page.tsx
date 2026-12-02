@@ -16,39 +16,33 @@ import {
     AlertCircle,
     Wallet,
     Download,
-    CheckCircle2,
-    Clock,
-    AlertTriangle,
     FileText,
     Building2,
+    Receipt,
     RefreshCw,
     ExternalLink,
     Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Modal } from '@/components/ui/modal';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import {
     AdminFinanceFilters,
     type FinanceStatusFilter,
 } from '@/components/admin/admin-finance-filters';
+import {
+    type CommissionInvoiceRecord,
+    type VendorPaymentDetails,
+    PAYMENT_CHANNEL_OPTIONS,
+    InvoiceReceiptDetailsCard,
+    InvoiceStatusBadge,
+} from '@/components/admin/invoice-receipt-preview';
 import { getBillingMonthOptions } from '@/lib/billing-period';
 
-type CommissionInvoice = {
-    id: string;
-    hotel_id: string;
-    hotel_name?: string | null;
-    status: string;
-    amount: number;
-    currency: string;
-    payment_reference: string;
-    period_start?: string | null;
-    period_end?: string | null;
-    paid_at?: string | null;
-    created_at: string;
-    due_by?: string | null;
-    booking_count?: number | null;
-};
+type CommissionInvoice = CommissionInvoiceRecord;
 
 type AccruedByHotelRow = {
     hotel_id: string;
@@ -66,10 +60,12 @@ type Overview = {
     paid_this_month: number;
     currency: string;
     unpaid_invoice_count: number;
+    receipts_pending_review?: number;
     hotels_with_unpaid: number;
     hotels_with_uninvoiced?: number;
     outstanding_invoices: CommissionInvoice[];
     accrued_by_hotel?: AccruedByHotelRow[];
+    vendor_payment_details?: VendorPaymentDetails;
     as_of?: string;
 };
 
@@ -107,6 +103,83 @@ export default function AdminFinancePage() {
     );
     const [error, setError] = useState<string | null>(null);
     const [page, setPage] = useState(1);
+    const [reviewInvoice, setReviewInvoice] = useState<CommissionInvoice | null>(
+        null,
+    );
+    const [confirmRef, setConfirmRef] = useState('');
+    const [confirmChannel, setConfirmChannel] = useState('cbe_transfer');
+    const [confirmNotes, setConfirmNotes] = useState('');
+    const [rejectReason, setRejectReason] = useState('');
+    const [reviewingAction, setReviewingAction] = useState<
+        'confirm' | 'reject' | null
+    >(null);
+
+    const openReviewModal = (inv: CommissionInvoice) => {
+        setReviewInvoice(inv);
+        setConfirmRef(
+            inv.receipt_reference || inv.provider_transaction_id || '',
+        );
+        setConfirmChannel(
+            inv.receipt_channel || inv.payment_channel || 'cbe_transfer',
+        );
+        setConfirmNotes('');
+        setRejectReason('');
+    };
+
+    const confirmInvoicePayment = async () => {
+        if (!reviewInvoice) return;
+        setReviewingAction('confirm');
+        try {
+            await adminInventoryFetch(
+                `billing/commission/invoices/${reviewInvoice.id}/confirm`,
+                {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        transaction_reference: confirmRef.trim() || undefined,
+                        payment_channel: confirmChannel || undefined,
+                        notes: confirmNotes.trim() || undefined,
+                    }),
+                },
+            );
+            toast.success(
+                `Invoice #${reviewInvoice.payment_reference} marked Paid.`,
+            );
+            setReviewInvoice(null);
+            void load();
+        } catch (e) {
+            toast.error((e as Error).message);
+        } finally {
+            setReviewingAction(null);
+        }
+    };
+
+    const rejectInvoiceReceipt = async () => {
+        if (!reviewInvoice) return;
+        const reason = rejectReason.trim();
+        if (reason.length < 3) {
+            toast.error('Enter a clear rejection reason for the hotel.');
+            return;
+        }
+        setReviewingAction('reject');
+        try {
+            await adminInventoryFetch(
+                `billing/commission/invoices/${reviewInvoice.id}/reject-receipt`,
+                {
+                    method: 'POST',
+                    body: JSON.stringify({ reason }),
+                },
+            );
+            toast.info(
+                `Receipt rejected for #${reviewInvoice.payment_reference}. Hotel can re-upload.`,
+            );
+            setReviewInvoice(null);
+            void load();
+        } catch (e) {
+            toast.error((e as Error).message);
+        } finally {
+            setReviewingAction(null);
+        }
+    };
 
     useEffect(() => {
         const hid = searchParams.get('hotelId');
@@ -118,8 +191,11 @@ export default function AdminFinancePage() {
         setError(null);
         try {
             const qs = new URLSearchParams({ limit: '100' });
-            if (status === 'pending' || status === 'paid') qs.set('status', status);
-            else if (status === 'overdue') qs.set('status', 'pending');
+            if (status === 'pending' || status === 'paid' || status === 'submitted') {
+                qs.set('status', status);
+            } else if (status === 'overdue') {
+                qs.set('status', 'pending');
+            }
             if (year !== 'all') qs.set('year', String(year));
             if (hotelId) qs.set('hotelId', hotelId);
             if (from) qs.set('from', from);
@@ -160,6 +236,10 @@ export default function AdminFinancePage() {
             list = list.filter(
                 (i) => i.status !== 'paid' && i.due_by && new Date(i.due_by) < now,
             );
+        } else if (status === 'submitted') {
+            list = list.filter(
+                (i) => i.status !== 'paid' && i.receipt_status === 'submitted',
+            );
         } else if (status === 'pending') {
             list = list.filter((i) => i.status !== 'paid');
         } else if (status === 'paid') {
@@ -171,6 +251,7 @@ export default function AdminFinancePage() {
             list = list.filter(
                 (i) =>
                     (i.payment_reference && i.payment_reference.toLowerCase().includes(q)) ||
+                    (i.receipt_reference && i.receipt_reference.toLowerCase().includes(q)) ||
                     (i.hotel_name && i.hotel_name.toLowerCase().includes(q)) ||
                     (i.id && i.id.toLowerCase().includes(q)),
             );
@@ -236,15 +317,11 @@ export default function AdminFinancePage() {
 
     const outstanding = overview?.outstanding_invoices || [];
 
-    const isOverdue = (r: CommissionInvoice) => {
-        return r.status !== 'paid' && Boolean(r.due_by && new Date(r.due_by) < new Date());
-    };
-
     const historyColumns: AdminColumn<CommissionInvoice>[] = [
         {
             id: 'doc',
             header: 'Document',
-            cell: (r) => (
+            cell: () => (
                 <div className="flex items-center gap-2">
                     <FileText className="w-4 h-4 text-teal-700 shrink-0" />
                     <div>
@@ -302,30 +379,7 @@ export default function AdminFinancePage() {
         {
             id: 'status',
             header: 'Status',
-            cell: (r) => {
-                if (r.status === 'paid') {
-                    return (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Paid
-                        </span>
-                    );
-                }
-                if (isOverdue(r)) {
-                    return (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                            <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                            Overdue ({formatAdminDate(r.due_by)})
-                        </span>
-                    );
-                }
-                return (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                        <Clock className="w-3.5 h-3.5 text-amber-600" />
-                        {r.due_by ? `Due by ${formatAdminDate(r.due_by)}` : 'Pending'}
-                    </span>
-                );
-            },
+            cell: (r) => <InvoiceStatusBadge inv={r} />,
         },
         {
             id: 'amount',
@@ -349,13 +403,41 @@ export default function AdminFinancePage() {
             header: 'Actions',
             align: 'right',
             cell: (r) => (
-                <Link
-                    href={`/admin/statement?hotelId=${r.hotel_id}&from=${r.period_start?.slice(0, 10) || ''}&to=${r.period_end?.slice(0, 10) || ''}`}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-teal-700 bg-teal-50 border border-teal-200 hover:bg-teal-100 transition-colors"
-                >
-                    Statement
-                    <ExternalLink className="w-3 h-3" />
-                </Link>
+                <div className="inline-flex items-center gap-2">
+                    {r.status !== 'paid' ? (
+                        <button
+                            type="button"
+                            onClick={() => openReviewModal(r)}
+                            className={cn(
+                                'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors',
+                                r.receipt_status === 'submitted'
+                                    ? 'bg-sky-600 text-white hover:bg-sky-700'
+                                    : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100',
+                            )}
+                        >
+                            <Receipt className="w-3 h-3" />
+                            {r.receipt_status === 'submitted'
+                                ? 'Review Receipt'
+                                : 'Confirm Payment'}
+                        </button>
+                    ) : r.receipt_url ? (
+                        <button
+                            type="button"
+                            onClick={() => openReviewModal(r)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors"
+                        >
+                            <Receipt className="w-3 h-3" />
+                            Receipt
+                        </button>
+                    ) : null}
+                    <Link
+                        href={`/admin/statement?hotelId=${r.hotel_id}&from=${r.period_start?.slice(0, 10) || ''}&to=${r.period_end?.slice(0, 10) || ''}`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-teal-700 bg-teal-50 border border-teal-200 hover:bg-teal-100 transition-colors"
+                    >
+                        Statement
+                        <ExternalLink className="w-3 h-3" />
+                    </Link>
+                </div>
             ),
         },
     ];
@@ -503,6 +585,9 @@ export default function AdminFinancePage() {
                             {overview.unpaid_invoice_count === 1 ? '' : 's'} across{' '}
                             {overview.hotels_with_unpaid} hotel
                             {overview.hotels_with_unpaid === 1 ? '' : 's'}
+                            {(overview.receipts_pending_review ?? 0) > 0
+                                ? ` · ${overview.receipts_pending_review} receipt${overview.receipts_pending_review === 1 ? '' : 's'} to verify`
+                                : ''}
                         </p>
                     </button>
 
@@ -697,18 +782,30 @@ export default function AdminFinancePage() {
                                             </p>
                                         </div>
                                     </div>
-                                    <div className="flex items-center gap-4 shrink-0 sm:text-right">
+                                    <div className="flex flex-wrap items-center gap-3 shrink-0 sm:text-right">
                                         <div>
                                             <p className="font-black text-brand-dark text-base">
                                                 {inv.currency}{' '}
                                                 {Number(inv.amount).toLocaleString()}
                                             </p>
-                                            <p className="text-xs text-amber-700 font-semibold">
-                                                {inv.due_by
-                                                    ? `Due by ${formatAdminDate(inv.due_by)}`
-                                                    : 'Pending'}
-                                            </p>
+                                            <div className="mt-0.5 flex sm:justify-end">
+                                                <InvoiceStatusBadge inv={inv} />
+                                            </div>
                                         </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => openReviewModal(inv)}
+                                            className={cn(
+                                                'px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap',
+                                                inv.receipt_status === 'submitted'
+                                                    ? 'bg-sky-600 text-white hover:bg-sky-700'
+                                                    : 'bg-amber-100 text-amber-900 hover:bg-amber-200',
+                                            )}
+                                        >
+                                            {inv.receipt_status === 'submitted'
+                                                ? 'Verify Receipt'
+                                                : 'Confirm Paid'}
+                                        </button>
                                         <Link
                                             href={`/admin/statement?hotelId=${inv.hotel_id}&from=${inv.period_start?.slice(0, 10) || ''}&to=${inv.period_end?.slice(0, 10) || ''}`}
                                             className="px-3 py-1.5 rounded-lg text-xs font-bold text-teal-700 bg-teal-50 border border-teal-200 hover:bg-teal-100 transition-colors whitespace-nowrap"
@@ -773,6 +870,202 @@ export default function AdminFinancePage() {
                     minTableWidth={1050}
                 />
             </section>
+
+            {/* Verify Receipt / Confirm Payment Modal */}
+            <Modal
+                isOpen={Boolean(reviewInvoice)}
+                onClose={() => setReviewInvoice(null)}
+                title={`Commission Payment · #${reviewInvoice?.payment_reference || ''}`}
+            >
+                {reviewInvoice ? (
+                    <div className="space-y-5 text-sm">
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                            <div>
+                                <span className="text-slate-400 block">Hotel</span>
+                                <strong className="text-slate-900">
+                                    {reviewInvoice.hotel_name || 'Hotel Partner'}
+                                </strong>
+                            </div>
+                            <div>
+                                <span className="text-slate-400 block">
+                                    Period
+                                </span>
+                                <strong className="text-slate-900">
+                                    {formatPeriod(
+                                        reviewInvoice.period_start,
+                                        reviewInvoice.period_end,
+                                    )}
+                                </strong>
+                            </div>
+                            <div>
+                                <span className="text-slate-400 block">
+                                    Invoice Ref
+                                </span>
+                                <strong className="font-mono text-slate-900">
+                                    {reviewInvoice.payment_reference}
+                                </strong>
+                            </div>
+                            <div>
+                                <span className="text-slate-400 block">
+                                    Amount Due
+                                </span>
+                                <strong className="text-brand-dark text-sm">
+                                    {reviewInvoice.currency}{' '}
+                                    {Number(
+                                        reviewInvoice.amount,
+                                    ).toLocaleString()}
+                                </strong>
+                            </div>
+                        </div>
+
+                        <InvoiceReceiptDetailsCard inv={reviewInvoice} />
+
+                        {reviewInvoice.status !== 'paid' ? (
+                            <>
+                                <div className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 space-y-3">
+                                    <h3 className="text-xs font-extrabold uppercase tracking-wide text-teal-900">
+                                        Confirm Bank Settlement &amp; Mark Paid
+                                    </h3>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <Label htmlFor="admin-confirm-channel">
+                                                Payment Channel
+                                            </Label>
+                                            <select
+                                                id="admin-confirm-channel"
+                                                value={confirmChannel}
+                                                onChange={(e) =>
+                                                    setConfirmChannel(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                className="mt-1 w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800"
+                                                disabled={Boolean(
+                                                    reviewingAction,
+                                                )}
+                                            >
+                                                {PAYMENT_CHANNEL_OPTIONS.map(
+                                                    (opt) => (
+                                                        <option
+                                                            key={opt.value}
+                                                            value={opt.value}
+                                                        >
+                                                            {opt.label}
+                                                        </option>
+                                                    ),
+                                                )}
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <Label htmlFor="admin-confirm-ref">
+                                                Verified Bank Transaction / FT Ref
+                                            </Label>
+                                            <Input
+                                                id="admin-confirm-ref"
+                                                placeholder="FT26336ABCDE"
+                                                value={confirmRef}
+                                                onChange={(e) =>
+                                                    setConfirmRef(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                className="mt-1 h-10 rounded-xl bg-white font-mono"
+                                                disabled={Boolean(
+                                                    reviewingAction,
+                                                )}
+                                            />
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="admin-confirm-notes">
+                                            Verification Note (optional)
+                                        </Label>
+                                        <Input
+                                            id="admin-confirm-notes"
+                                            placeholder="Verified in CBE merchant statement"
+                                            value={confirmNotes}
+                                            onChange={(e) =>
+                                                setConfirmNotes(e.target.value)
+                                            }
+                                            className="mt-1 h-10 rounded-xl bg-white"
+                                            disabled={Boolean(reviewingAction)}
+                                        />
+                                    </div>
+                                    <div className="flex justify-end">
+                                        <Button
+                                            type="button"
+                                            className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold"
+                                            disabled={Boolean(reviewingAction)}
+                                            onClick={() =>
+                                                void confirmInvoicePayment()
+                                            }
+                                        >
+                                            {reviewingAction === 'confirm' ? (
+                                                <>
+                                                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                                    Confirming…
+                                                </>
+                                            ) : (
+                                                'Confirm Payment & Mark Paid'
+                                            )}
+                                        </Button>
+                                    </div>
+                                </div>
+
+                                {reviewInvoice.receipt_status === 'submitted' ? (
+                                    <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 space-y-3">
+                                        <h3 className="text-xs font-extrabold uppercase tracking-wide text-rose-900">
+                                            Reject Receipt (Ask Hotel to Re-upload)
+                                        </h3>
+                                        <div className="flex flex-col sm:flex-row gap-2">
+                                            <Input
+                                                placeholder="Reason (e.g. transaction ref not found or illegible slip)"
+                                                value={rejectReason}
+                                                onChange={(e) =>
+                                                    setRejectReason(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                className="h-10 rounded-xl bg-white flex-1"
+                                                disabled={Boolean(
+                                                    reviewingAction,
+                                                )}
+                                            />
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                className="rounded-xl h-10 border-rose-300 text-rose-700 hover:bg-rose-100 shrink-0"
+                                                disabled={Boolean(
+                                                    reviewingAction,
+                                                )}
+                                                onClick={() =>
+                                                    void rejectInvoiceReceipt()
+                                                }
+                                            >
+                                                {reviewingAction === 'reject'
+                                                    ? 'Rejecting…'
+                                                    : 'Reject Receipt'}
+                                            </Button>
+                                        </div>
+                                    </div>
+                                ) : null}
+                            </>
+                        ) : null}
+
+                        <div className="flex justify-end border-t border-slate-100 pt-3">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="rounded-xl"
+                                onClick={() => setReviewInvoice(null)}
+                            >
+                                Close
+                            </Button>
+                        </div>
+                    </div>
+                ) : null}
+            </Modal>
         </div>
     );
 }

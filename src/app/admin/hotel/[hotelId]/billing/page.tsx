@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { auth } from '@/lib/firebase';
 import { hotelAdminFetch } from '@/lib/hotel-admin-api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,7 +15,15 @@ import {
     type AdminColumn,
 } from '@/components/ui/admin-data-table';
 import { toast } from 'sonner';
-import { Copy, FileText, Loader2, Printer, Download, Building2 } from 'lucide-react';
+import {
+    Copy,
+    ExternalLink,
+    FileText,
+    Loader2,
+    Printer,
+    Smartphone,
+    Upload,
+} from 'lucide-react';
 import { Modal } from '@/components/ui/modal';
 import { formatAdminDate } from '@/lib/admin-date-format';
 import { cn } from '@/lib/utils';
@@ -23,25 +32,20 @@ import {
     type FinanceStatusFilter,
 } from '@/components/admin/admin-finance-filters';
 import {
+    type CommissionInvoiceRecord,
+    type VendorPaymentDetails,
+    PAYMENT_CHANNEL_OPTIONS,
+    InvoiceReceiptDetailsCard,
+    InvoiceStatusBadge,
+    isPdfReceiptUrl,
+} from '@/components/admin/invoice-receipt-preview';
+import {
     formatCommissionRateLabel,
     getBillingMonthOptions,
     type HotelAccruedSummary,
 } from '@/lib/billing-period';
 
-type CommissionInvoice = {
-    id: string;
-    kind: string;
-    status: string;
-    amount: number;
-    currency: string;
-    payment_reference: string;
-    period_start?: string | null;
-    period_end?: string | null;
-    paid_at?: string | null;
-    created_at: string;
-    due_by?: string | null;
-    booking_count?: number | null;
-};
+type CommissionInvoice = CommissionInvoiceRecord;
 
 type CommissionOutstanding = {
     has_unpaid: boolean;
@@ -65,6 +69,7 @@ type PayoutProfile = {
 type Overview = {
     commission: CommissionOutstanding;
     payout_profile: PayoutProfile;
+    vendor_payment_details?: VendorPaymentDetails;
 };
 
 function formatPeriod(start?: string | null, end?: string | null) {
@@ -99,7 +104,23 @@ export default function HotelBillingPage() {
     const [pendingInvoices, setPendingInvoices] = useState<CommissionInvoice[]>(
         [],
     );
-    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    const [selectedInvoiceId, setSelectedInvoiceId] = useState<string>('');
+    const [paymentTab, setPaymentTab] = useState<'bank_transfer' | 'cbe_birr'>(
+        'bank_transfer',
+    );
+    const [receiptChannel, setReceiptChannel] = useState<string>('cbe_transfer');
+    const [receiptReference, setReceiptReference] = useState<string>('');
+    const [receiptPaidDate, setReceiptPaidDate] = useState<string>(() =>
+        new Date().toISOString().slice(0, 10),
+    );
+    const [receiptNotes, setReceiptNotes] = useState<string>('');
+    const [receiptUrl, setReceiptUrl] = useState<string>('');
+    const [receiptFileName, setReceiptFileName] = useState<string>('');
+    const [uploadingReceipt, setUploadingReceipt] = useState<boolean>(false);
+    const [submittingReceipt, setSubmittingReceipt] = useState<boolean>(false);
+    const [cbeError, setCbeError] = useState<string | null>(null);
+    const receiptFileInputRef = useRef<HTMLInputElement | null>(null);
+    const paymentPanelRef = useRef<HTMLDivElement | null>(null);
     const [status, setStatus] = useState<FinanceStatusFilter>('all');
     const [year, setYear] = useState<number | 'all'>(new Date().getFullYear());
     const [from, setFrom] = useState('');
@@ -142,7 +163,7 @@ export default function HotelBillingPage() {
             const qs = new URLSearchParams({ limit: '100' });
             if (status === 'pending' || status === 'paid') {
                 qs.set('status', status);
-            } else if (status === 'overdue') {
+            } else if (status === 'overdue' || status === 'submitted') {
                 qs.set('status', 'pending');
             }
             if (year !== 'all') qs.set('year', String(year));
@@ -168,12 +189,18 @@ export default function HotelBillingPage() {
                               i.status !== 'paid' &&
                               Boolean(i.due_by && new Date(i.due_by) < now),
                       )
-                    : rawItems,
+                    : status === 'submitted'
+                      ? rawItems.filter((i) => i.receipt_status === 'submitted')
+                      : rawItems,
             );
-            setPendingInvoices(pending.items || []);
+            const pendingList = pending.items || [];
+            setPendingInvoices(pendingList);
             setPage(1);
-            const pendingIds = (pending.items || []).map((i) => i.id);
-            setSelectedIds(new Set(pendingIds));
+            setSelectedInvoiceId((prev) =>
+                pendingList.some((i) => i.id === prev)
+                    ? prev
+                    : pendingList[0]?.id || '',
+            );
             const profile = ov.payout_profile;
             if (profile) {
                 setPayoutForm({
@@ -248,9 +275,113 @@ export default function HotelBillingPage() {
         }
     };
 
+    const selectInvoiceForPayment = (inv: CommissionInvoice) => {
+        setSelectedInvoiceId(inv.id);
+        setReceiptChannel(inv.receipt_channel || 'cbe_transfer');
+        setReceiptReference(inv.receipt_reference || '');
+        setReceiptPaidDate(
+            inv.receipt_paid_date || new Date().toISOString().slice(0, 10),
+        );
+        setReceiptNotes(inv.receipt_notes || '');
+        setReceiptUrl(inv.receipt_url || '');
+        setReceiptFileName('');
+        setCbeError(null);
+        paymentPanelRef.current?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'nearest',
+        });
+    };
+
+    const handleReceiptFileChange = async (
+        e: React.ChangeEvent<HTMLInputElement>,
+    ) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        setUploadingReceipt(true);
+        try {
+            const token = await auth?.currentUser?.getIdToken();
+            if (!token) throw new Error('Not signed in');
+            const fd = new FormData();
+            fd.append('hotelId', hotelId);
+            fd.append('files', file);
+            const res = await fetch('/api/hotel-admin/upload', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}` },
+                body: fd,
+            });
+            const data = (await res.json().catch(() => ({}))) as {
+                files?: Array<{ url?: string; name?: string }>;
+                error?: string;
+            };
+            if (!res.ok) {
+                throw new Error(data.error || 'Receipt upload failed');
+            }
+            const uploaded = data.files?.[0];
+            if (!uploaded?.url) {
+                throw new Error('Upload succeeded but did not return a file URL');
+            }
+            setReceiptUrl(uploaded.url);
+            setReceiptFileName(uploaded.name || file.name);
+            toast.success('Receipt file uploaded — click Submit payment receipt to send for review.');
+        } catch (err) {
+            toast.error((err as Error).message);
+        } finally {
+            setUploadingReceipt(false);
+            if (receiptFileInputRef.current) {
+                receiptFileInputRef.current.value = '';
+            }
+        }
+    };
+
+    const submitReceipt = async () => {
+        const invoice = selectedInvoice;
+        if (!invoice?.id) {
+            toast.error('Select an unpaid invoice first.');
+            return;
+        }
+        const ref = receiptReference.trim();
+        if (ref.length < 3) {
+            toast.error('Enter the bank transaction / FT reference number.');
+            return;
+        }
+        const url = receiptUrl.trim();
+        if (!url) {
+            toast.error('Upload your transfer receipt image or PDF first.');
+            return;
+        }
+        setSubmittingReceipt(true);
+        try {
+            await hotelAdminFetch(
+                `hotels/${hotelId}/billing/commission/invoices/${invoice.id}/receipt`,
+                {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        payment_channel: receiptChannel,
+                        transaction_reference: ref,
+                        receipt_url: url,
+                        paid_amount: Number(invoice.amount),
+                        paid_date: receiptPaidDate || undefined,
+                        notes: receiptNotes.trim() || undefined,
+                    }),
+                },
+            );
+            toast.success(
+                `Receipt submitted for #${invoice.payment_reference}. BookAddis Finance will confirm shortly.`,
+            );
+            setReceiptReference('');
+            setReceiptNotes('');
+            setReceiptUrl('');
+            setReceiptFileName('');
+            void load();
+        } catch (err) {
+            toast.error((err as Error).message);
+        } finally {
+            setSubmittingReceipt(false);
+        }
+    };
+
     const paySelected = async () => {
-        const selected = pendingInvoices.filter((i) => selectedIds.has(i.id));
-        const invoice = selected[0] || overview?.commission?.invoice;
+        const invoice = selectedInvoice;
         if (!invoice?.id) {
             toast.error('Select an outstanding invoice to pay.');
             return;
@@ -261,6 +392,7 @@ export default function HotelBillingPage() {
             return;
         }
         setPaying(true);
+        setCbeError(null);
         try {
             const res = await hotelAdminFetch<{ paymentReference: string }>(
                 `hotels/${hotelId}/billing/commission/pay/cbe-birr`,
@@ -275,7 +407,9 @@ export default function HotelBillingPage() {
             setPendingPayRef(res.paymentReference);
             toast.message('Approve the CBE Birr prompt on your phone.');
         } catch (e) {
-            toast.error((e as Error).message);
+            const msg = (e as Error).message;
+            setCbeError(msg);
+            toast.error(msg);
         } finally {
             setPaying(false);
         }
@@ -318,9 +452,11 @@ export default function HotelBillingPage() {
         return null;
     }
 
-    const amountDue = pendingInvoices
-        .filter((i) => selectedIds.has(i.id))
-        .reduce((sum, i) => sum + Number(i.amount || 0), 0);
+    const selectedInvoice =
+        pendingInvoices.find((i) => i.id === selectedInvoiceId) ??
+        pendingInvoices[0] ??
+        null;
+    const vendorDetails = overview?.vendor_payment_details;
     const accrued = overview?.commission?.accrued;
     const pendingTotal =
         overview?.commission?.pending_invoices_total ??
@@ -334,15 +470,6 @@ export default function HotelBillingPage() {
         invoices[0]?.currency ||
         'ETB';
     const currentMonthOption = monthOptions[0];
-
-    const toggleSelect = (id: string) => {
-        setSelectedIds((prev) => {
-            const next = new Set(prev);
-            if (next.has(id)) next.delete(id);
-            else next.add(id);
-            return next;
-        });
-    };
 
     const historyColumns: AdminColumn<CommissionInvoice>[] = [
         {
@@ -410,20 +537,7 @@ export default function HotelBillingPage() {
         {
             id: 'status',
             header: 'Status',
-            cell: (r) => (
-                <span
-                    className={cn(
-                        'font-semibold',
-                        r.status === 'paid' ? 'text-teal-700' : 'text-amber-700',
-                    )}
-                >
-                    {r.status === 'paid'
-                        ? 'Paid'
-                        : r.due_by
-                          ? `Due by ${formatAdminDate(r.due_by)}`
-                          : r.status}
-                </span>
-            ),
+            cell: (r) => <InvoiceStatusBadge inv={r} />,
         },
         {
             id: 'amount',
@@ -579,147 +693,586 @@ export default function HotelBillingPage() {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                                {pendingInvoices.map((inv) => (
-                                    <tr key={inv.id} className="align-middle">
-                                        <td className="p-3">
-                                            <input
-                                                type="checkbox"
-                                                checked={selectedIds.has(inv.id)}
-                                                onChange={() =>
-                                                    toggleSelect(inv.id)
-                                                }
-                                                className="rounded border-slate-300"
-                                                aria-label={`Select ${inv.payment_reference}`}
-                                            />
-                                        </td>
-                                        <td className="p-3 font-semibold text-slate-800">
-                                            Commission
-                                        </td>
-                                        <td className="p-3">
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    copyRef(inv.payment_reference)
-                                                }
-                                                className="inline-flex items-center gap-1 text-xs font-mono text-slate-600 hover:text-teal-800"
-                                            >
-                                                {inv.payment_reference}
-                                                <Copy className="w-3 h-3" />
-                                            </button>
-                                        </td>
-                                        <td className="p-3 text-slate-700">
-                                            {formatAdminDate(inv.created_at)}
-                                        </td>
-                                        <td className="p-3 text-slate-700">
-                                            {formatPeriod(
-                                                inv.period_start,
-                                                inv.period_end,
+                                {pendingInvoices.map((inv) => {
+                                    const isSelected =
+                                        selectedInvoice?.id === inv.id;
+                                    return (
+                                        <tr
+                                            key={inv.id}
+                                            className={cn(
+                                                'align-middle transition-colors',
+                                                isSelected && 'bg-teal-50/40',
                                             )}
-                                        </td>
-                                        <td className="p-3">
-                                            <div className="flex items-center gap-2">
+                                        >
+                                            <td className="p-3">
+                                                <input
+                                                    type="radio"
+                                                    name="selected-commission-invoice"
+                                                    checked={isSelected}
+                                                    onChange={() =>
+                                                        selectInvoiceForPayment(
+                                                            inv,
+                                                        )
+                                                    }
+                                                    className="border-slate-300 text-teal-700 focus:ring-teal-600"
+                                                    aria-label={`Select invoice ${inv.payment_reference}`}
+                                                />
+                                            </td>
+                                            <td className="p-3 font-semibold text-slate-800">
+                                                Commission
+                                            </td>
+                                            <td className="p-3">
                                                 <button
                                                     type="button"
-                                                    onClick={() => setInvoiceForPrint(inv)}
-                                                    className="inline-flex items-center gap-0.5 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:underline"
-                                                    title="View / Print PDF"
+                                                    onClick={() =>
+                                                        copyRef(
+                                                            inv.payment_reference,
+                                                        )
+                                                    }
+                                                    className="inline-flex items-center gap-1 text-xs font-mono text-slate-600 hover:text-teal-800"
                                                 >
-                                                    PDF ⤓
+                                                    {inv.payment_reference}
+                                                    <Copy className="w-3 h-3" />
                                                 </button>
-                                                <span className="text-slate-300">|</span>
-                                                <Link
-                                                    href={statementHref(
-                                                        hotelId,
-                                                        inv.period_start,
-                                                        inv.period_end,
-                                                    )}
-                                                    className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:underline"
-                                                >
-                                                    <FileText className="w-3.5 h-3.5" />
-                                                    View statement
-                                                </Link>
-                                            </div>
-                                        </td>
-                                        <td className="p-3 font-semibold text-amber-700">
-                                            {inv.due_by
-                                                ? `Due by ${formatAdminDate(inv.due_by)}`
-                                                : 'Pending'}
-                                        </td>
-                                        <td className="p-3 text-right font-extrabold text-brand-dark">
-                                            {inv.currency}{' '}
-                                            {Number(inv.amount).toLocaleString()}
-                                        </td>
-                                    </tr>
-                                ))}
+                                            </td>
+                                            <td className="p-3 text-slate-700">
+                                                {formatAdminDate(
+                                                    inv.created_at,
+                                                )}
+                                            </td>
+                                            <td className="p-3 text-slate-700">
+                                                {formatPeriod(
+                                                    inv.period_start,
+                                                    inv.period_end,
+                                                )}
+                                            </td>
+                                            <td className="p-3">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setInvoiceForPrint(
+                                                                inv,
+                                                            )
+                                                        }
+                                                        className="inline-flex items-center gap-0.5 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:underline"
+                                                        title="View / Print PDF"
+                                                    >
+                                                        PDF ⤓
+                                                    </button>
+                                                    <span className="text-slate-300">
+                                                        |
+                                                    </span>
+                                                    <Link
+                                                        href={statementHref(
+                                                            hotelId,
+                                                            inv.period_start,
+                                                            inv.period_end,
+                                                        )}
+                                                        className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:underline"
+                                                    >
+                                                        <FileText className="w-3.5 h-3.5" />
+                                                        View statement
+                                                    </Link>
+                                                    <span className="text-slate-300">
+                                                        |
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setPaymentTab(
+                                                                'bank_transfer',
+                                                            );
+                                                            selectInvoiceForPayment(
+                                                                inv,
+                                                            );
+                                                        }}
+                                                        className="inline-flex items-center gap-1 text-xs font-bold text-brand-primary hover:underline"
+                                                    >
+                                                        <Upload className="w-3.5 h-3.5" />
+                                                        {inv.receipt_status ===
+                                                        'submitted'
+                                                            ? 'Update receipt'
+                                                            : 'Upload receipt'}
+                                                    </button>
+                                                </div>
+                                            </td>
+                                            <td className="p-3">
+                                                <InvoiceStatusBadge inv={inv} />
+                                            </td>
+                                            <td className="p-3 text-right font-extrabold text-brand-dark">
+                                                {inv.currency}{' '}
+                                                {Number(
+                                                    inv.amount,
+                                                ).toLocaleString()}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     )}
                 </div>
 
-                {pendingInvoices.length > 0 ? (
-                    <div className="space-y-2">
-                        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-col lg:flex-row lg:items-end gap-4 justify-between">
-                            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end flex-1">
-                                <div className="min-w-[200px]">
-                                    <Label htmlFor="commission-msisdn">
-                                        CBE Birr number
-                                    </Label>
-                                    <Input
-                                        id="commission-msisdn"
-                                        placeholder="0912345678"
-                                        value={payMsisdn}
-                                        onChange={(e) => setPayMsisdn(e.target.value)}
-                                        className="mt-1 h-10 rounded-xl bg-white"
-                                        disabled={paying || Boolean(pendingPayRef)}
-                                    />
-                                </div>
-                                <Button
-                                    type="button"
-                                    className="rounded-xl h-10 bg-teal-700 hover:bg-teal-800 text-white font-semibold"
-                                    disabled={
-                                        paying ||
-                                        Boolean(pendingPayRef) ||
-                                        selectedIds.size === 0
-                                    }
-                                    onClick={() => void paySelected()}
-                                >
-                                    {paying || pendingPayRef
-                                        ? 'Waiting for payment…'
-                                        : 'Proceed to pay'}
-                                </Button>
+                {pendingInvoices.length > 0 && selectedInvoice ? (
+                    <div
+                        ref={paymentPanelRef}
+                        className="rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5 space-y-4"
+                    >
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-3">
+                            <div>
+                                <p className="text-sm font-extrabold text-brand-dark">
+                                    Pay Invoice #{selectedInvoice.payment_reference}
+                                </p>
+                                <p className="text-xs text-slate-600 mt-0.5">
+                                    Selected amount:{' '}
+                                    <strong className="text-brand-dark">
+                                        {selectedInvoice.currency}{' '}
+                                        {Number(
+                                            selectedInvoice.amount,
+                                        ).toLocaleString()}
+                                    </strong>{' '}
+                                    · Transfer to BookAddis bank account and upload
+                                    receipt, or push CBE Birr USSD.
+                                </p>
                             </div>
-                            <div className="text-sm lg:text-right shrink-0 space-y-1">
-                                <p className="text-slate-600">
-                                    Total amount due:{' '}
-                                    <strong className="text-brand-dark">
-                                        {currency}{' '}
-                                        {pendingInvoices
-                                            .reduce(
-                                                (s, i) => s + Number(i.amount || 0),
-                                                0,
-                                            )
-                                            .toLocaleString()}
-                                    </strong>
-                                </p>
-                                <p className="text-slate-600">
-                                    Amount to be paid:{' '}
-                                    <strong className="text-brand-dark">
-                                        {currency} {amountDue.toLocaleString()}
-                                    </strong>
-                                </p>
+                            <div className="inline-flex rounded-xl bg-white p-1 border border-slate-200 self-start">
+                                <button
+                                    type="button"
+                                    onClick={() => setPaymentTab('bank_transfer')}
+                                    className={cn(
+                                        'px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5',
+                                        paymentTab === 'bank_transfer'
+                                            ? 'bg-teal-700 text-white'
+                                            : 'text-slate-600 hover:text-slate-900',
+                                    )}
+                                >
+                                    <Upload className="w-3.5 h-3.5" />
+                                    Bank Transfer &amp; Receipt
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setPaymentTab('cbe_birr')}
+                                    className={cn(
+                                        'px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5',
+                                        paymentTab === 'cbe_birr'
+                                            ? 'bg-teal-700 text-white'
+                                            : 'text-slate-600 hover:text-slate-900',
+                                    )}
+                                >
+                                    <Smartphone className="w-3.5 h-3.5" />
+                                    CBE Birr USSD
+                                </button>
                             </div>
                         </div>
-                        <p className="text-xs text-slate-500 px-1">
-                            If you&apos;d like to pay via bank transfer, refer to the{' '}
-                            <button
-                                type="button"
-                                onClick={() => setBankInstructionsOpen(true)}
-                                className="text-teal-700 underline font-semibold hover:text-teal-900"
-                            >
-                                payment instructions
-                            </button>
-                            .
-                        </p>
+
+                        {selectedInvoice.receipt_status ||
+                        selectedInvoice.receipt_rejection_reason ? (
+                            <InvoiceReceiptDetailsCard inv={selectedInvoice} />
+                        ) : null}
+
+                        {paymentTab === 'bank_transfer' ? (
+                            <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+                                <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-4 space-y-3 text-xs">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="font-bold uppercase tracking-wide text-slate-500">
+                                            BookAddis Vendor Account
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setBankInstructionsOpen(true)
+                                            }
+                                            className="font-semibold text-teal-700 hover:underline"
+                                        >
+                                            Full instructions
+                                        </button>
+                                    </div>
+                                    <div>
+                                        <span className="text-slate-400 block">
+                                            Beneficiary
+                                        </span>
+                                        <strong className="text-slate-900">
+                                            {vendorDetails?.account_name ||
+                                                'BookAddis Technologies PLC'}
+                                        </strong>
+                                    </div>
+                                    <div>
+                                        <span className="text-slate-400 block">
+                                            Bank Name
+                                        </span>
+                                        <strong className="text-slate-900">
+                                            {vendorDetails?.bank_name ||
+                                                'Commercial Bank of Ethiopia (CBE)'}
+                                        </strong>
+                                    </div>
+                                    {vendorDetails?.account_number ? (
+                                        <div>
+                                            <span className="text-slate-400 block">
+                                                Account Number
+                                            </span>
+                                            <div className="flex items-center gap-2">
+                                                <strong className="font-mono text-sm text-teal-800">
+                                                    {vendorDetails.account_number}
+                                                </strong>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        copyRef(
+                                                            vendorDetails.account_number!,
+                                                        )
+                                                    }
+                                                    className="p-1 hover:bg-slate-100 rounded"
+                                                    title="Copy account number"
+                                                >
+                                                    <Copy className="w-3.5 h-3.5 text-slate-500" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ) : null}
+                                    {vendorDetails?.telebirr_merchant_id ? (
+                                        <div>
+                                            <span className="text-slate-400 block">
+                                                Telebirr Merchant ID
+                                            </span>
+                                            <div className="flex items-center gap-2">
+                                                <strong className="font-mono text-sm text-slate-900">
+                                                    {
+                                                        vendorDetails.telebirr_merchant_id
+                                                    }
+                                                </strong>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        copyRef(
+                                                            vendorDetails.telebirr_merchant_id!,
+                                                        )
+                                                    }
+                                                    className="p-1 hover:bg-slate-100 rounded"
+                                                    title="Copy Telebirr merchant ID"
+                                                >
+                                                    <Copy className="w-3.5 h-3.5 text-slate-500" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ) : null}
+                                    <div className="border-t border-slate-100 pt-2">
+                                        <span className="text-amber-800 font-bold block">
+                                            Quote Invoice Ref in Remarks:
+                                        </span>
+                                        <div className="flex items-center gap-2 mt-0.5">
+                                            <strong className="font-mono text-slate-900">
+                                                {selectedInvoice.payment_reference}
+                                            </strong>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    copyRef(
+                                                        selectedInvoice.payment_reference,
+                                                    )
+                                                }
+                                                className="p-1 hover:bg-slate-100 rounded"
+                                                title="Copy invoice reference"
+                                            >
+                                                <Copy className="w-3 h-3 text-slate-500" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="lg:col-span-3 rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <Label htmlFor="receipt-channel">
+                                                Payment Bank / Method
+                                            </Label>
+                                            <select
+                                                id="receipt-channel"
+                                                value={receiptChannel}
+                                                onChange={(e) =>
+                                                    setReceiptChannel(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                className="mt-1 w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800"
+                                                disabled={submittingReceipt}
+                                            >
+                                                {PAYMENT_CHANNEL_OPTIONS.map(
+                                                    (opt) => (
+                                                        <option
+                                                            key={opt.value}
+                                                            value={opt.value}
+                                                        >
+                                                            {opt.label}
+                                                        </option>
+                                                    ),
+                                                )}
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <Label htmlFor="receipt-date">
+                                                Transfer Date
+                                            </Label>
+                                            <Input
+                                                id="receipt-date"
+                                                type="date"
+                                                value={receiptPaidDate}
+                                                onChange={(e) =>
+                                                    setReceiptPaidDate(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                className="mt-1 h-10 rounded-xl bg-white"
+                                                disabled={submittingReceipt}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <Label htmlFor="receipt-ref">
+                                                Bank Transaction / FT Reference *
+                                            </Label>
+                                            <Input
+                                                id="receipt-ref"
+                                                placeholder="e.g. FT26336ABCDE"
+                                                value={receiptReference}
+                                                onChange={(e) =>
+                                                    setReceiptReference(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                className="mt-1 h-10 rounded-xl bg-white font-mono"
+                                                disabled={submittingReceipt}
+                                            />
+                                        </div>
+                                        <div>
+                                            <Label htmlFor="receipt-notes">
+                                                Depositor / Branch Note (optional)
+                                            </Label>
+                                            <Input
+                                                id="receipt-notes"
+                                                placeholder="Paid from Momona CBE account"
+                                                value={receiptNotes}
+                                                onChange={(e) =>
+                                                    setReceiptNotes(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                className="mt-1 h-10 rounded-xl bg-white"
+                                                disabled={submittingReceipt}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="receipt-file">
+                                            Upload Bank Receipt (Screenshot or PDF) *
+                                        </Label>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <input
+                                                ref={receiptFileInputRef}
+                                                id="receipt-file"
+                                                type="file"
+                                                accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+                                                onChange={(e) =>
+                                                    void handleReceiptFileChange(
+                                                        e,
+                                                    )
+                                                }
+                                                className="hidden"
+                                            />
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                disabled={
+                                                    uploadingReceipt ||
+                                                    submittingReceipt
+                                                }
+                                                onClick={() =>
+                                                    receiptFileInputRef.current?.click()
+                                                }
+                                                className="rounded-xl"
+                                            >
+                                                {uploadingReceipt ? (
+                                                    <>
+                                                        <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                                                        Uploading…
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Upload className="w-4 h-4 mr-1.5" />
+                                                        {receiptUrl
+                                                            ? 'Replace receipt file'
+                                                            : 'Choose image or PDF'}
+                                                    </>
+                                                )}
+                                            </Button>
+                                            {receiptUrl ? (
+                                                <a
+                                                    href={receiptUrl}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:underline truncate max-w-[260px]"
+                                                >
+                                                    {receiptFileName ||
+                                                        (isPdfReceiptUrl(
+                                                            receiptUrl,
+                                                        )
+                                                            ? 'Uploaded PDF receipt'
+                                                            : 'Uploaded receipt image')}
+                                                    <ExternalLink className="w-3 h-3 shrink-0" />
+                                                </a>
+                                            ) : (
+                                                <span className="text-xs text-slate-400">
+                                                    JPG, PNG, WebP, or PDF up to 10MB
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                                        <p className="text-xs text-slate-500">
+                                            Total due across unpaid invoices:{' '}
+                                            <strong className="text-brand-dark">
+                                                {currency}{' '}
+                                                {pendingTotal.toLocaleString()}
+                                            </strong>
+                                        </p>
+                                        <Button
+                                            type="button"
+                                            className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold"
+                                            disabled={
+                                                uploadingReceipt ||
+                                                submittingReceipt
+                                            }
+                                            onClick={() => void submitReceipt()}
+                                        >
+                                            {submittingReceipt ? (
+                                                <>
+                                                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                                    Submitting…
+                                                </>
+                                            ) : selectedInvoice.receipt_status ===
+                                              'submitted' ? (
+                                                'Update payment receipt'
+                                            ) : (
+                                                'Submit payment receipt'
+                                            )}
+                                        </Button>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                                {vendorDetails &&
+                                vendorDetails.cbe_birr_enabled === false ? (
+                                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                        <span>
+                                            CBE Birr USSD push is currently
+                                            unavailable. Transfer directly to our
+                                            CBE account and upload your receipt for
+                                            confirmation.
+                                        </span>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="rounded-lg bg-white shrink-0"
+                                            onClick={() =>
+                                                setPaymentTab('bank_transfer')
+                                            }
+                                        >
+                                            Use Bank Transfer
+                                        </Button>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end justify-between">
+                                            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end flex-1">
+                                                <div className="min-w-[220px]">
+                                                    <Label htmlFor="commission-msisdn">
+                                                        CBE Birr mobile number
+                                                    </Label>
+                                                    <Input
+                                                        id="commission-msisdn"
+                                                        placeholder="0912345678"
+                                                        value={payMsisdn}
+                                                        onChange={(e) =>
+                                                            setPayMsisdn(
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        className="mt-1 h-10 rounded-xl bg-white"
+                                                        disabled={
+                                                            paying ||
+                                                            Boolean(
+                                                                pendingPayRef,
+                                                            )
+                                                        }
+                                                    />
+                                                </div>
+                                                <Button
+                                                    type="button"
+                                                    className="rounded-xl h-10 bg-teal-700 hover:bg-teal-800 text-white font-semibold"
+                                                    disabled={
+                                                        paying ||
+                                                        Boolean(pendingPayRef)
+                                                    }
+                                                    onClick={() =>
+                                                        void paySelected()
+                                                    }
+                                                >
+                                                    {paying || pendingPayRef
+                                                        ? 'Waiting for phone approval…'
+                                                        : `Send CBE Birr prompt (${selectedInvoice.currency} ${Number(selectedInvoice.amount).toLocaleString()})`}
+                                                </Button>
+                                            </div>
+                                        </div>
+                                        {cbeError ? (
+                                            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2">
+                                                <span>
+                                                    CBE Birr prompt failed:{' '}
+                                                    {cbeError}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setPaymentTab(
+                                                            'bank_transfer',
+                                                        )
+                                                    }
+                                                    className="font-bold text-teal-800 underline"
+                                                >
+                                                    Pay via Bank Transfer &amp;
+                                                    Upload Receipt →
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <p className="text-xs text-slate-500">
+                                                If the USSD prompt fails or times
+                                                out, your invoice remains open so
+                                                you can{' '}
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setPaymentTab(
+                                                            'bank_transfer',
+                                                        )
+                                                    }
+                                                    className="text-teal-700 underline font-semibold"
+                                                >
+                                                    pay by bank transfer and upload
+                                                    the receipt
+                                                </button>
+                                                .
+                                            </p>
+                                        )}
+                                    </>
+                                )}
+                            </div>
+                        )}
                     </div>
                 ) : null}
             </section>
@@ -837,7 +1390,8 @@ export default function HotelBillingPage() {
                                 Beneficiary Name:
                             </span>
                             <strong className="text-slate-900 text-sm">
-                                BookAddis Technologies PLC
+                                {vendorDetails?.account_name ||
+                                    'BookAddis Technologies PLC'}
                             </strong>
                         </div>
                         <div>
@@ -845,55 +1399,73 @@ export default function HotelBillingPage() {
                                 Bank Name:
                             </span>
                             <strong className="text-slate-900">
-                                Commercial Bank of Ethiopia (CBE)
+                                {vendorDetails?.bank_name ||
+                                    'Commercial Bank of Ethiopia (CBE)'}
                             </strong>
                         </div>
                         <div>
                             <span className="text-slate-400 block font-sans text-xs">
                                 Account Number:
                             </span>
-                            <div className="flex items-center gap-2">
-                                <strong className="text-teal-800 text-sm">
-                                    1000456789123
-                                </strong>
-                                <button
-                                    type="button"
-                                    onClick={() => copyRef('1000456789123')}
-                                    className="p-1 hover:bg-slate-200 rounded"
-                                    title="Copy account number"
-                                >
-                                    <Copy className="w-3.5 h-3.5 text-slate-500" />
-                                </button>
-                            </div>
+                            {vendorDetails?.account_number ? (
+                                <div className="flex items-center gap-2">
+                                    <strong className="text-teal-800 text-sm">
+                                        {vendorDetails.account_number}
+                                    </strong>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            copyRef(
+                                                vendorDetails.account_number!,
+                                            )
+                                        }
+                                        className="p-1 hover:bg-slate-200 rounded"
+                                        title="Copy account number"
+                                    >
+                                        <Copy className="w-3.5 h-3.5 text-slate-500" />
+                                    </button>
+                                </div>
+                            ) : (
+                                <span className="font-sans text-slate-600">
+                                    Contact BookAddis Finance for the bank account number.
+                                </span>
+                            )}
                         </div>
-                        <div>
-                            <span className="text-slate-400 block font-sans text-xs">
-                                Telebirr Merchant ID:
-                            </span>
-                            <div className="flex items-center gap-2">
-                                <strong className="text-slate-900 text-sm">
-                                    654321 (+251911234567)
-                                </strong>
-                                <button
-                                    type="button"
-                                    onClick={() => copyRef('654321')}
-                                    className="p-1 hover:bg-slate-200 rounded"
-                                    title="Copy Telebirr ID"
-                                >
-                                    <Copy className="w-3.5 h-3.5 text-slate-500" />
-                                </button>
+                        {vendorDetails?.telebirr_merchant_id ? (
+                            <div>
+                                <span className="text-slate-400 block font-sans text-xs">
+                                    Telebirr Merchant ID:
+                                </span>
+                                <div className="flex items-center gap-2">
+                                    <strong className="text-slate-900 text-sm">
+                                        {vendorDetails.telebirr_merchant_id}
+                                    </strong>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            copyRef(
+                                                vendorDetails.telebirr_merchant_id!,
+                                            )
+                                        }
+                                        className="p-1 hover:bg-slate-200 rounded"
+                                        title="Copy Telebirr ID"
+                                    >
+                                        <Copy className="w-3.5 h-3.5 text-slate-500" />
+                                    </button>
+                                </div>
                             </div>
-                        </div>
+                        ) : null}
                         <div className="border-t border-slate-200 pt-2">
                             <span className="text-amber-800 block font-sans text-xs font-bold">
                                 Important Payment Reference:
                             </span>
                             <p className="text-slate-700 font-sans text-xs mt-0.5">
                                 Please quote your Invoice Number (e.g.{' '}
-                                {pendingInvoices[0]?.payment_reference ||
-                                    '1660385575'}
-                                ) in the transfer remarks or description field so
-                                payment can be matched automatically.
+                                {selectedInvoice?.payment_reference ||
+                                    pendingInvoices[0]?.payment_reference ||
+                                    'FA-YYYYMMDD-XXXXXX'}
+                                ) in the transfer remarks and upload your receipt on this
+                                billing page for faster confirmation.
                             </p>
                         </div>
                     </div>
@@ -1018,6 +1590,8 @@ export default function HotelBillingPage() {
                                 </tbody>
                             </table>
                         </div>
+
+                        <InvoiceReceiptDetailsCard inv={invoiceForPrint} />
 
                         <div className="flex items-center justify-between border-t border-slate-200 pt-4">
                             <Link

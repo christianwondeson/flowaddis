@@ -15,7 +15,13 @@ export const dynamic = 'force-dynamic';
 /** Per-request batch size (uploader chunks larger multi-selects). */
 const MAX_FILES = 24;
 const MAX_BYTES_PER_FILE = 10 * 1024 * 1024;
-const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const ALLOWED_MIME = new Set([
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'image/gif',
+    'application/pdf',
+]);
 
 /**
  * Hotel Admin Strapi upload  same media pipeline as Super Admin CMS,
@@ -65,7 +71,7 @@ export async function POST(req: Request) {
             const type = (f.type || '').toLowerCase();
             if (!type || !ALLOWED_MIME.has(type)) {
                 return NextResponse.json(
-                    { error: 'Only JPEG, PNG, WebP, and GIF images are allowed.' },
+                    { error: 'Only JPEG, PNG, WebP, GIF images or PDF documents are allowed.' },
                     { status: 400 },
                 );
             }

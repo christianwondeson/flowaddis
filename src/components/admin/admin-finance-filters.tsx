@@ -15,7 +15,12 @@ import { AdminPeriodRangeFilter } from '@/components/admin/admin-period-range-fi
 import { adminInventoryFetch } from '@/lib/admin-inventory-api';
 import { cn } from '@/lib/utils';
 
-export type FinanceStatusFilter = 'all' | 'pending' | 'paid' | 'overdue';
+export type FinanceStatusFilter =
+    | 'all'
+    | 'pending'
+    | 'submitted'
+    | 'paid'
+    | 'overdue';
 
 type HotelOption = { id: string; name: string };
 
@@ -91,6 +96,7 @@ export function AdminFinanceFilters({
     const statusOptions: { label: string; value: FinanceStatusFilter }[] = [
         { label: 'All Statuses', value: 'all' },
         { label: 'Outstanding', value: 'pending' },
+        { label: 'Receipt Review', value: 'submitted' },
         { label: 'Paid', value: 'paid' },
         { label: 'Overdue', value: 'overdue' },
     ];
