@@ -6,8 +6,10 @@ import Link from 'next/link';
 import { auth } from '@/lib/firebase';
 import { hotelAdminFetch } from '@/lib/hotel-admin-api';
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ADMIN_MIN_DATE } from '@/lib/admin-period-utils';
 import { AdminLoader } from '@/components/ui/admin-loader';
 import {
     AdminDataTable,
@@ -121,6 +123,7 @@ export default function HotelBillingPage() {
     const [cbeError, setCbeError] = useState<string | null>(null);
     const receiptFileInputRef = useRef<HTMLInputElement | null>(null);
     const paymentPanelRef = useRef<HTMLDivElement | null>(null);
+    const lastSyncedInvoiceIdRef = useRef<string>('');
     const [status, setStatus] = useState<FinanceStatusFilter>('all');
     const [year, setYear] = useState<number | 'all'>(new Date().getFullYear());
     const [from, setFrom] = useState('');
@@ -160,7 +163,7 @@ export default function HotelBillingPage() {
         if (!hotelId) return;
         setLoading(true);
         try {
-            const qs = new URLSearchParams({ limit: '100' });
+            const qs = new URLSearchParams({ limit: '200' });
             if (status === 'pending' || status === 'paid') {
                 qs.set('status', status);
             } else if (status === 'overdue' || status === 'submitted') {
@@ -275,8 +278,16 @@ export default function HotelBillingPage() {
         }
     };
 
-    const selectInvoiceForPayment = (inv: CommissionInvoice) => {
-        setSelectedInvoiceId(inv.id);
+    const selectedInvoice = useMemo(
+        () =>
+            pendingInvoices.find((i) => i.id === selectedInvoiceId) ??
+            pendingInvoices[0] ??
+            null,
+        [pendingInvoices, selectedInvoiceId],
+    );
+
+    const applyInvoiceToForm = useCallback((inv: CommissionInvoice) => {
+        lastSyncedInvoiceIdRef.current = inv.id;
         setReceiptChannel(inv.receipt_channel || 'cbe_transfer');
         setReceiptReference(inv.receipt_reference || '');
         setReceiptPaidDate(
@@ -286,6 +297,21 @@ export default function HotelBillingPage() {
         setReceiptUrl(inv.receipt_url || '');
         setReceiptFileName('');
         setCbeError(null);
+        setPendingPayRef(null);
+    }, []);
+
+    useEffect(() => {
+        if (!selectedInvoice) {
+            lastSyncedInvoiceIdRef.current = '';
+            return;
+        }
+        if (lastSyncedInvoiceIdRef.current === selectedInvoice.id) return;
+        applyInvoiceToForm(selectedInvoice);
+    }, [selectedInvoice, applyInvoiceToForm]);
+
+    const selectInvoiceForPayment = (inv: CommissionInvoice) => {
+        setSelectedInvoiceId(inv.id);
+        applyInvoiceToForm(inv);
         paymentPanelRef.current?.scrollIntoView({
             behavior: 'smooth',
             block: 'nearest',
@@ -368,6 +394,7 @@ export default function HotelBillingPage() {
             toast.success(
                 `Receipt submitted for #${invoice.payment_reference}. BookAddis Finance will confirm shortly.`,
             );
+            lastSyncedInvoiceIdRef.current = '';
             setReceiptReference('');
             setReceiptNotes('');
             setReceiptUrl('');
@@ -452,10 +479,6 @@ export default function HotelBillingPage() {
         return null;
     }
 
-    const selectedInvoice =
-        pendingInvoices.find((i) => i.id === selectedInvoiceId) ??
-        pendingInvoices[0] ??
-        null;
     const vendorDetails = overview?.vendor_payment_details;
     const accrued = overview?.commission?.accrued;
     const pendingTotal =
@@ -469,6 +492,9 @@ export default function HotelBillingPage() {
         pendingInvoices[0]?.currency ||
         invoices[0]?.currency ||
         'ETB';
+    const selectedAmountLabel = selectedInvoice
+        ? `${selectedInvoice.currency} ${Number(selectedInvoice.amount).toLocaleString()}`
+        : '';
     const currentMonthOption = monthOptions[0];
 
     const historyColumns: AdminColumn<CommissionInvoice>[] = [
@@ -699,12 +725,20 @@ export default function HotelBillingPage() {
                                     return (
                                         <tr
                                             key={inv.id}
+                                            onClick={() =>
+                                                selectInvoiceForPayment(inv)
+                                            }
                                             className={cn(
-                                                'align-middle transition-colors',
+                                                'align-middle transition-colors cursor-pointer hover:bg-slate-50/80',
                                                 isSelected && 'bg-teal-50/40',
                                             )}
                                         >
-                                            <td className="p-3">
+                                            <td
+                                                className="p-3"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
                                                 <input
                                                     type="radio"
                                                     name="selected-commission-invoice"
@@ -724,11 +758,12 @@ export default function HotelBillingPage() {
                                             <td className="p-3">
                                                 <button
                                                     type="button"
-                                                    onClick={() =>
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
                                                         copyRef(
                                                             inv.payment_reference,
-                                                        )
-                                                    }
+                                                        );
+                                                    }}
                                                     className="inline-flex items-center gap-1 text-xs font-mono text-slate-600 hover:text-teal-800"
                                                 >
                                                     {inv.payment_reference}
@@ -750,11 +785,12 @@ export default function HotelBillingPage() {
                                                 <div className="flex flex-wrap items-center gap-2">
                                                     <button
                                                         type="button"
-                                                        onClick={() =>
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
                                                             setInvoiceForPrint(
                                                                 inv,
-                                                            )
-                                                        }
+                                                            );
+                                                        }}
                                                         className="inline-flex items-center gap-0.5 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:underline"
                                                         title="View / Print PDF"
                                                     >
@@ -769,6 +805,9 @@ export default function HotelBillingPage() {
                                                             inv.period_start,
                                                             inv.period_end,
                                                         )}
+                                                        onClick={(e) =>
+                                                            e.stopPropagation()
+                                                        }
                                                         className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:underline"
                                                     >
                                                         <FileText className="w-3.5 h-3.5" />
@@ -779,7 +818,8 @@ export default function HotelBillingPage() {
                                                     </span>
                                                     <button
                                                         type="button"
-                                                        onClick={() => {
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
                                                             setPaymentTab(
                                                                 'bank_transfer',
                                                             );
@@ -825,12 +865,9 @@ export default function HotelBillingPage() {
                                     Pay Invoice #{selectedInvoice.payment_reference}
                                 </p>
                                 <p className="text-xs text-slate-600 mt-0.5">
-                                    Selected amount:{' '}
+                                    Final billing price:{' '}
                                     <strong className="text-brand-dark">
-                                        {selectedInvoice.currency}{' '}
-                                        {Number(
-                                            selectedInvoice.amount,
-                                        ).toLocaleString()}
+                                        {selectedAmountLabel}
                                     </strong>{' '}
                                     · Transfer to BookAddis bank account and upload
                                     receipt, or push CBE Birr USSD.
@@ -956,31 +993,54 @@ export default function HotelBillingPage() {
                                             </div>
                                         </div>
                                     ) : null}
-                                    <div className="border-t border-slate-100 pt-2">
-                                        <span className="text-amber-800 font-bold block">
-                                            Quote Invoice Ref in Remarks:
-                                        </span>
-                                        <div className="flex items-center gap-2 mt-0.5">
-                                            <strong className="font-mono text-slate-900">
-                                                {selectedInvoice.payment_reference}
+                                    <div className="border-t border-slate-100 pt-2 space-y-2">
+                                        <div>
+                                            <span className="text-slate-400 block">
+                                                Final Amount to Transfer
+                                            </span>
+                                            <strong className="text-base font-extrabold text-teal-800">
+                                                {selectedAmountLabel}
                                             </strong>
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    copyRef(
-                                                        selectedInvoice.payment_reference,
-                                                    )
-                                                }
-                                                className="p-1 hover:bg-slate-100 rounded"
-                                                title="Copy invoice reference"
-                                            >
-                                                <Copy className="w-3 h-3 text-slate-500" />
-                                            </button>
+                                        </div>
+                                        <div>
+                                            <span className="text-amber-800 font-bold block">
+                                                Quote Invoice Ref in Remarks:
+                                            </span>
+                                            <div className="flex items-center gap-2 mt-0.5">
+                                                <strong className="font-mono text-slate-900">
+                                                    {
+                                                        selectedInvoice.payment_reference
+                                                    }
+                                                </strong>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        copyRef(
+                                                            selectedInvoice.payment_reference,
+                                                        )
+                                                    }
+                                                    className="p-1 hover:bg-slate-100 rounded"
+                                                    title="Copy invoice reference"
+                                                >
+                                                    <Copy className="w-3 h-3 text-slate-500" />
+                                                </button>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
 
                                 <div className="lg:col-span-3 rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                                    <div className="rounded-xl border border-teal-200 bg-teal-50/50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                        <span className="text-teal-900 font-semibold">
+                                            Invoice{' '}
+                                            <span className="font-mono font-bold">
+                                                #{selectedInvoice.payment_reference}
+                                            </span>
+                                        </span>
+                                        <span className="text-teal-950 font-extrabold text-sm">
+                                            Final price: {selectedAmountLabel}
+                                        </span>
+                                    </div>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         <div>
                                             <Label htmlFor="receipt-channel">
@@ -1009,23 +1069,16 @@ export default function HotelBillingPage() {
                                                 )}
                                             </select>
                                         </div>
-                                        <div>
-                                            <Label htmlFor="receipt-date">
-                                                Transfer Date
-                                            </Label>
-                                            <Input
-                                                id="receipt-date"
-                                                type="date"
-                                                value={receiptPaidDate}
-                                                onChange={(e) =>
-                                                    setReceiptPaidDate(
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                className="mt-1 h-10 rounded-xl bg-white"
-                                                disabled={submittingReceipt}
-                                            />
-                                        </div>
+                                        <DateField
+                                            id="receipt-date"
+                                            label="Transfer Date"
+                                            value={receiptPaidDate}
+                                            onChange={setReceiptPaidDate}
+                                            minDate={ADMIN_MIN_DATE}
+                                            maxDate={new Date()}
+                                            disabled={submittingReceipt}
+                                            triggerClassName="h-10 rounded-xl bg-white"
+                                        />
                                     </div>
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1133,13 +1186,22 @@ export default function HotelBillingPage() {
                                     </div>
 
                                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                                        <p className="text-xs text-slate-500">
-                                            Total due across unpaid invoices:{' '}
-                                            <strong className="text-brand-dark">
-                                                {currency}{' '}
-                                                {pendingTotal.toLocaleString()}
-                                            </strong>
-                                        </p>
+                                        <div className="text-xs text-slate-600">
+                                            <span>
+                                                Selected invoice final price:{' '}
+                                                <strong className="text-brand-dark font-extrabold">
+                                                    {selectedAmountLabel}
+                                                </strong>
+                                            </span>
+                                            {pendingInvoices.length > 1 ? (
+                                                <span className="block text-[11px] text-slate-400 mt-0.5">
+                                                    Total across{' '}
+                                                    {pendingInvoices.length}{' '}
+                                                    unpaid invoices: {currency}{' '}
+                                                    {pendingTotal.toLocaleString()}
+                                                </span>
+                                            ) : null}
+                                        </div>
                                         <Button
                                             type="button"
                                             className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold"
@@ -1156,9 +1218,9 @@ export default function HotelBillingPage() {
                                                 </>
                                             ) : selectedInvoice.receipt_status ===
                                               'submitted' ? (
-                                                'Update payment receipt'
+                                                `Update payment receipt (${selectedAmountLabel})`
                                             ) : (
-                                                'Submit payment receipt'
+                                                `Submit payment receipt (${selectedAmountLabel})`
                                             )}
                                         </Button>
                                     </div>
@@ -1166,13 +1228,25 @@ export default function HotelBillingPage() {
                             </div>
                         ) : (
                             <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                                <div className="rounded-xl border border-teal-200 bg-teal-50/50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <span className="text-teal-900 font-semibold">
+                                        Invoice{' '}
+                                        <span className="font-mono font-bold">
+                                            #{selectedInvoice.payment_reference}
+                                        </span>
+                                    </span>
+                                    <span className="text-teal-950 font-extrabold text-sm">
+                                        Final price: {selectedAmountLabel}
+                                    </span>
+                                </div>
                                 {vendorDetails &&
                                 vendorDetails.cbe_birr_enabled === false ? (
                                     <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                                         <span>
                                             CBE Birr USSD push is currently
-                                            unavailable. Transfer directly to our
-                                            CBE account and upload your receipt for
+                                            unavailable for {selectedAmountLabel}
+                                            . Transfer directly to our CBE
+                                            account and upload your receipt for
                                             confirmation.
                                         </span>
                                         <Button
@@ -1184,7 +1258,7 @@ export default function HotelBillingPage() {
                                                 setPaymentTab('bank_transfer')
                                             }
                                         >
-                                            Use Bank Transfer
+                                            Use Bank Transfer ({selectedAmountLabel})
                                         </Button>
                                     </div>
                                 ) : (
@@ -1226,7 +1300,7 @@ export default function HotelBillingPage() {
                                                 >
                                                     {paying || pendingPayRef
                                                         ? 'Waiting for phone approval…'
-                                                        : `Send CBE Birr prompt (${selectedInvoice.currency} ${Number(selectedInvoice.amount).toLocaleString()})`}
+                                                        : `Send CBE Birr prompt (${selectedAmountLabel})`}
                                                 </Button>
                                             </div>
                                         </div>

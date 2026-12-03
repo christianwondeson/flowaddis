@@ -13,9 +13,11 @@ import { AdminLoader, EmptyValue } from '@/components/ui/admin-loader';
 import { formatAdminDate } from '@/lib/admin-date-format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-field';
 import { Modal } from '@/components/ui/modal';
 import { Label } from '@/components/ui/label';
-import { Input } from '@/components/ui/input';
+import { ADMIN_MIN_DATE } from '@/lib/admin-period-utils';
+import { parseDateLocal } from '@/lib/date-utils';
 import { toast } from 'sonner';
 import {
     Printer,
@@ -468,19 +470,27 @@ export default function HotelStatementPage() {
                     </div>
 
                     {customRange && (
-                        <div className="flex items-center gap-2">
-                            <Input
-                                type="date"
+                        <div className="flex flex-wrap items-center gap-2">
+                            <DateField
                                 value={from}
-                                onChange={(e) => setFrom(e.target.value)}
-                                className="h-9 rounded-xl w-36 text-xs bg-white"
+                                onChange={(nextFrom) => {
+                                    setFrom(nextFrom);
+                                    if (to && nextFrom && to < nextFrom) {
+                                        setTo(nextFrom);
+                                    }
+                                }}
+                                minDate={ADMIN_MIN_DATE}
+                                maxDate={to ? parseDateLocal(to) : undefined}
+                                triggerClassName="h-9 rounded-xl min-w-[155px] text-xs bg-white"
                             />
                             <span className="text-slate-400 text-xs">to</span>
-                            <Input
-                                type="date"
+                            <DateField
                                 value={to}
-                                onChange={(e) => setTo(e.target.value)}
-                                className="h-9 rounded-xl w-36 text-xs bg-white"
+                                onChange={setTo}
+                                minDate={
+                                    from ? parseDateLocal(from) : ADMIN_MIN_DATE
+                                }
+                                triggerClassName="h-9 rounded-xl min-w-[155px] text-xs bg-white"
                             />
                         </div>
                     )}

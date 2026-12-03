@@ -197,6 +197,7 @@ export default function HotelTransactionsPage() {
                 pageSize={ADMIN_PAGE_SIZE}
                 total={items.length}
                 onPageChange={setPage}
+                columnPrefsKey={`hotel-transactions-${hotelId}`}
             />
         </div>
     );

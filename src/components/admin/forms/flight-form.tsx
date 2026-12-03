@@ -2,9 +2,12 @@
 
 import React, { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { DateTimeField } from "@/components/ui/date-field";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { cmsCreate } from "@/lib/admin-cms-client";
+import { ADMIN_MIN_DATE } from "@/lib/admin-period-utils";
+import { parseDateLocal } from "@/lib/date-utils";
 import { Loader2, Plane, Sparkles, Clock, DollarSign, Info } from "lucide-react";
 
 interface FlightFormProps {
@@ -457,12 +460,11 @@ export const FlightForm: React.FC<FlightFormProps> = ({ onCancel, onSuccess }) =
                         <Clock className="w-3.5 h-3.5 text-slate-400" />
                         Departure Date & Time
                     </label>
-                    <Input
-                        type="datetime-local"
+                    <DateTimeField
                         value={departureAt}
-                        onChange={(e) => setDepartureAt(e.target.value)}
-                        className="text-sm"
-                        required
+                        onChange={setDepartureAt}
+                        minDate={ADMIN_MIN_DATE}
+                        triggerClassName="text-sm rounded-md"
                     />
                 </div>
 
@@ -472,12 +474,15 @@ export const FlightForm: React.FC<FlightFormProps> = ({ onCancel, onSuccess }) =
                         <Clock className="w-3.5 h-3.5 text-slate-400" />
                         Arrival Date & Time
                     </label>
-                    <Input
-                        type="datetime-local"
+                    <DateTimeField
                         value={arrivalAt}
-                        onChange={(e) => setArrivalAt(e.target.value)}
-                        className="text-sm"
-                        required
+                        onChange={setArrivalAt}
+                        minDate={
+                            departureAt
+                                ? parseDateLocal(departureAt)
+                                : ADMIN_MIN_DATE
+                        }
+                        triggerClassName="text-sm rounded-md"
                     />
                 </div>
 

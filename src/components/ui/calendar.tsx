@@ -6,17 +6,32 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 interface CalendarProps {
     selected?: Date;
     onSelect: (date: Date) => void;
-    minDate?: Date;
+    /** Minimum selectable day; defaults to today. Pass `null` to allow any past date. */
+    minDate?: Date | null;
+    /** Maximum selectable day (inclusive); pass `null`/omit for no upper bound. */
+    maxDate?: Date | null;
 }
 
-export const Calendar: React.FC<CalendarProps> = ({ selected, onSelect, minDate = new Date() }) => {
+function toDayTimestamp(date: Date): number {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+export const Calendar: React.FC<CalendarProps> = ({
+    selected,
+    onSelect,
+    minDate = new Date(),
+    maxDate = null,
+}) => {
     const [currentMonth, setCurrentMonth] = React.useState<Date>(() => selected || new Date());
+    const selectedYear = selected?.getFullYear();
+    const selectedMonth = selected?.getMonth();
+    const selectedDay = selected?.getDate();
 
     React.useEffect(() => {
-        if (selected) {
-            setCurrentMonth(new Date(selected.getFullYear(), selected.getMonth(), 1));
+        if (selectedYear !== undefined && selectedMonth !== undefined) {
+            setCurrentMonth(new Date(selectedYear, selectedMonth, 1));
         }
-    }, [selected]);
+    }, [selectedYear, selectedMonth, selectedDay]);
 
     const handlePrevMonth = useCallback(() => {
         setCurrentMonth(prev => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
@@ -28,13 +43,11 @@ export const Calendar: React.FC<CalendarProps> = ({ selected, onSelect, minDate 
 
     const handleDateClick = useCallback((day: number) => {
         const newDate = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), day);
-        if (minDate) {
-            const minCopy = new Date(minDate);
-            minCopy.setHours(0, 0, 0, 0);
-            if (newDate < minCopy) return;
-        }
+        const dayTs = toDayTimestamp(newDate);
+        if (minDate && dayTs < toDayTimestamp(minDate)) return;
+        if (maxDate && dayTs > toDayTimestamp(maxDate)) return;
         onSelect(newDate);
-    }, [currentMonth, minDate, onSelect]);
+    }, [currentMonth, minDate, maxDate, onSelect]);
 
     const days = useMemo(() => {
         const year = currentMonth.getFullYear();
@@ -42,9 +55,10 @@ export const Calendar: React.FC<CalendarProps> = ({ selected, onSelect, minDate 
         const totalDays = new Date(year, month + 1, 0).getDate();
         const startDay = new Date(year, month, 1).getDay();
 
-        const minTimestamp = minDate ? new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate()).getTime() : null;
-        const selectedTimestamp = selected ? new Date(selected.getFullYear(), selected.getMonth(), selected.getDate()).getTime() : null;
-        const todayTimestamp = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime();
+        const minTimestamp = minDate ? toDayTimestamp(minDate) : null;
+        const maxTimestamp = maxDate ? toDayTimestamp(maxDate) : null;
+        const selectedTimestamp = selected ? toDayTimestamp(selected) : null;
+        const todayTimestamp = toDayTimestamp(new Date());
 
         const cells = [];
         for (let i = 0; i < startDay; i++) {
@@ -54,7 +68,9 @@ export const Calendar: React.FC<CalendarProps> = ({ selected, onSelect, minDate 
         for (let day = 1; day <= totalDays; day++) {
             const thisDateTimestamp = new Date(year, month, day).getTime();
             const isSelected = selectedTimestamp !== null && thisDateTimestamp === selectedTimestamp;
-            const isDisabled = minTimestamp !== null && thisDateTimestamp < minTimestamp;
+            const isBeforeMin = minTimestamp !== null && thisDateTimestamp < minTimestamp;
+            const isAfterMax = maxTimestamp !== null && thisDateTimestamp > maxTimestamp;
+            const isDisabled = isBeforeMin || isAfterMax;
             const isToday = thisDateTimestamp === todayTimestamp;
 
             cells.push(
@@ -75,7 +91,7 @@ export const Calendar: React.FC<CalendarProps> = ({ selected, onSelect, minDate 
             );
         }
         return cells;
-    }, [currentMonth, selected, minDate, handleDateClick]);
+    }, [currentMonth, selected, minDate, maxDate, handleDateClick]);
 
     const monthNames = ["January", "February", "March", "April", "May", "June",
         "July", "August", "September", "October", "November", "December"

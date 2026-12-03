@@ -514,6 +514,7 @@ export default function TransactionsPage() {
                 pageSize={ADMIN_PAGE_SIZE}
                 total={filteredTransactions.length}
                 onPageChange={setPage}
+                columnPrefsKey="super-admin-transactions"
             />
         </div>
     );

@@ -2,14 +2,12 @@
 
 import React, { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Popover } from '@/components/ui/popover';
-import { Calendar } from '@/components/ui/calendar';
 import { toast } from 'sonner';
-import { Calendar as CalendarIcon } from 'lucide-react';
 import { formatAdminDate } from '@/lib/admin-date-format';
-import { formatDateLocal, parseDateLocal } from '@/lib/date-utils';
+import { parseDateLocal } from '@/lib/date-utils';
 
 type DayPatch = {
     date: string;
@@ -42,46 +40,6 @@ function eachDate(from: string, to: string): string[] {
         cur.setDate(cur.getDate() + 1);
     }
     return out;
-}
-
-function DateField({
-    label,
-    value,
-    onChange,
-    minDate,
-}: {
-    label: string;
-    value: string;
-    onChange: (iso: string) => void;
-    minDate: Date;
-}) {
-    return (
-        <div className="space-y-1">
-            <Label>{label}</Label>
-            <Popover
-                trigger={
-                    <button
-                        type="button"
-                        className="flex h-10 w-full items-center gap-2 rounded-md border border-input bg-background px-3 text-sm text-left hover:border-brand-primary/40"
-                    >
-                        <CalendarIcon className="w-4 h-4 text-slate-400 shrink-0" />
-                        <span className={value ? 'text-brand-dark font-medium' : 'text-slate-400'}>
-                            {value ? formatAdminDate(value) : 'Select date'}
-                        </span>
-                    </button>
-                }
-                content={
-                    <div className="p-2">
-                        <Calendar
-                            selected={value ? parseDateLocal(value) : undefined}
-                            minDate={minDate}
-                            onSelect={(d) => onChange(formatDateLocal(d))}
-                        />
-                    </div>
-                }
-            />
-        </div>
-    );
 }
 
 /**
@@ -192,6 +150,7 @@ export function BulkCalendarEdit({
                     label="From"
                     value={from}
                     minDate={minDate}
+                    triggerClassName="h-10 rounded-md"
                     onChange={(iso) => {
                         setFrom(iso);
                         if (to && iso > to) setTo(iso);
@@ -201,6 +160,7 @@ export function BulkCalendarEdit({
                     label="To"
                     value={to}
                     minDate={from ? parseDateLocal(from) : minDate}
+                    triggerClassName="h-10 rounded-md"
                     onChange={setTo}
                 />
                 <div className="space-y-1">

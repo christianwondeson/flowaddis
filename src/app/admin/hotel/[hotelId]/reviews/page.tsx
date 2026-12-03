@@ -7,8 +7,10 @@ import { HotelSectionShell } from '@/components/hotel-portal/hotel-section-shell
 import { Button } from '@/components/ui/button';
 import { AdminLoader } from '@/components/ui/admin-loader';
 import { Modal } from '@/components/ui/modal';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ADMIN_MIN_DATE } from '@/lib/admin-period-utils';
 import { toast } from 'sonner';
 import {
     Plus,
@@ -151,7 +153,12 @@ export default function HotelReviewsPage() {
 
     const handleOpenEdit = (rev: ReviewRow) => {
         setEditingReview(rev);
-        setFormData({ ...rev });
+        setFormData({
+            ...rev,
+            date: rev.date
+                ? rev.date.slice(0, 10)
+                : new Date().toISOString().slice(0, 10),
+        });
         setModalOpen(true);
     };
 
@@ -545,21 +552,19 @@ export default function HotelReviewsPage() {
                             />
                         </div>
 
-                        <div className="space-y-1">
-                            <Label htmlFor="rev-date">Review Date</Label>
-                            <Input
-                                id="rev-date"
-                                type="date"
-                                value={formData.date}
-                                onChange={(e) =>
-                                    setFormData((d) => ({
-                                        ...d,
-                                        date: e.target.value,
-                                    }))
-                                }
-                                className="h-10 rounded-xl"
-                            />
-                        </div>
+                        <DateField
+                            id="rev-date"
+                            label="Review Date"
+                            value={formData.date}
+                            minDate={ADMIN_MIN_DATE}
+                            triggerClassName="h-10 rounded-xl bg-white"
+                            onChange={(iso) =>
+                                setFormData((d) => ({
+                                    ...d,
+                                    date: iso,
+                                }))
+                            }
+                        />
 
                         <div className="space-y-1">
                             <Label htmlFor="rev-type">Traveler Type</Label>

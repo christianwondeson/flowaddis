@@ -4,17 +4,14 @@ import { useEffect, useState, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import { hotelAdminFetch } from '@/lib/hotel-admin-api';
 import { Button } from '@/components/ui/button';
+import { DateField } from '@/components/ui/date-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Popover } from '@/components/ui/popover';
-import { Calendar } from '@/components/ui/calendar';
 import { AdminLoader } from '@/components/ui/admin-loader';
 import { toast } from 'sonner';
 import {
-    Calendar as CalendarIcon,
     Percent,
     Tag,
-    X,
     BedDouble,
     Building2,
     Plane,
@@ -39,71 +36,10 @@ import {
     type HotelPromotion,
     type HotelPromotionType,
 } from '@/lib/hotel-promotions';
+import { ADMIN_MIN_DATE } from '@/lib/admin-period-utils';
 import { formatAdminDate } from '@/lib/admin-date-format';
 import { formatDateLocal, parseDateLocal } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
-
-function AdminDateField({
-    label,
-    value,
-    onChange,
-    minDate,
-}: {
-    label: string;
-    value: string | null | undefined;
-    onChange: (iso: string | null) => void;
-    minDate?: Date;
-}) {
-    return (
-        <div className="space-y-1.5">
-            <Label>{label}</Label>
-            <div className="flex gap-2">
-                <Popover
-                    trigger={
-                        <button
-                            type="button"
-                            className="flex h-10 w-full items-center gap-2 rounded-md border border-input bg-background px-3 text-sm text-left hover:border-brand-primary/40"
-                        >
-                            <CalendarIcon className="w-4 h-4 text-slate-400 shrink-0" />
-                            <span
-                                className={
-                                    value
-                                        ? 'text-brand-dark font-medium'
-                                        : 'text-slate-400'
-                                }
-                            >
-                                {value ? formatAdminDate(value) : 'Select date'}
-                            </span>
-                        </button>
-                    }
-                    content={
-                        <div className="p-2">
-                            <Calendar
-                                selected={
-                                    value ? parseDateLocal(value) : undefined
-                                }
-                                minDate={minDate}
-                                onSelect={(d) => onChange(formatDateLocal(d))}
-                            />
-                        </div>
-                    }
-                />
-                {value ? (
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        className="shrink-0"
-                        aria-label="Clear date"
-                        onClick={() => onChange(null)}
-                    >
-                        <X className="w-4 h-4" />
-                    </Button>
-                ) : null}
-            </div>
-        </div>
-    );
-}
 
 type RoomOption = {
     id: string;
@@ -932,13 +868,16 @@ export default function HotelPromotionsPage() {
                                 </div>
                             )}
 
-                            <AdminDateField
+                            <DateField
                                 label="Valid from (optional)"
                                 value={form.valid_from}
+                                minDate={ADMIN_MIN_DATE}
+                                clearable
+                                triggerClassName="h-10 rounded-md"
                                 onChange={(iso) =>
                                     setForm((f) => ({
                                         ...f,
-                                        valid_from: iso,
+                                        valid_from: iso || null,
                                         valid_to:
                                             iso && f.valid_to && f.valid_to < iso
                                                 ? null
@@ -946,18 +885,20 @@ export default function HotelPromotionsPage() {
                                     }))
                                 }
                             />
-                            <AdminDateField
+                            <DateField
                                 label="Valid to (optional)"
                                 value={form.valid_to}
+                                clearable
+                                triggerClassName="h-10 rounded-md"
                                 minDate={
                                     form.valid_from
                                         ? parseDateLocal(form.valid_from)
-                                        : undefined
+                                        : ADMIN_MIN_DATE
                                 }
                                 onChange={(iso) =>
                                     setForm((f) => ({
                                         ...f,
-                                        valid_to: iso,
+                                        valid_to: iso || null,
                                     }))
                                 }
                             />
@@ -1145,7 +1086,11 @@ export default function HotelPromotionsPage() {
                             <select
                                 className="w-full h-10 rounded-md border border-input bg-background px-3 text-xs font-medium"
                                 value={simFacility}
-                                onChange={(e) => setSimFacility(e.target.value as any)}
+                                onChange={(e) =>
+                                    setSimFacility(
+                                        e.target.value as typeof simFacility,
+                                    )
+                                }
                             >
                                 <option value="hotel_room">Hotel Stay / Room</option>
                                 <option value="airport_shuttle">Airport Shuttle</option>
@@ -1164,25 +1109,34 @@ export default function HotelPromotionsPage() {
                             />
                         </div>
 
-                        <div className="space-y-1.5">
-                            <Label className="font-bold text-xs">Check-in Date</Label>
-                            <Input
-                                type="date"
-                                value={simCheckIn}
-                                onChange={(e) => setSimCheckIn(e.target.value)}
-                                className="text-xs"
-                            />
-                        </div>
+                        <DateField
+                            label="Check-in Date"
+                            labelClassName="font-bold text-xs"
+                            value={simCheckIn}
+                            minDate={ADMIN_MIN_DATE}
+                            triggerClassName="h-9 rounded-md text-xs"
+                            onChange={(iso) => {
+                                setSimCheckIn(iso);
+                                if (simCheckOut && iso && simCheckOut <= iso) {
+                                    const next = parseDateLocal(iso);
+                                    next.setDate(next.getDate() + 1);
+                                    setSimCheckOut(formatDateLocal(next));
+                                }
+                            }}
+                        />
 
-                        <div className="space-y-1.5">
-                            <Label className="font-bold text-xs">Check-out Date</Label>
-                            <Input
-                                type="date"
-                                value={simCheckOut}
-                                onChange={(e) => setSimCheckOut(e.target.value)}
-                                className="text-xs"
-                            />
-                        </div>
+                        <DateField
+                            label="Check-out Date"
+                            labelClassName="font-bold text-xs"
+                            value={simCheckOut}
+                            minDate={
+                                simCheckIn
+                                    ? parseDateLocal(simCheckIn)
+                                    : ADMIN_MIN_DATE
+                            }
+                            triggerClassName="h-9 rounded-md text-xs"
+                            onChange={setSimCheckOut}
+                        />
 
                         <div className="space-y-1.5">
                             <Label className="font-bold text-xs">Guest Promo Code (Optional)</Label>

@@ -190,7 +190,7 @@ export default function AdminFinancePage() {
         setLoading(true);
         setError(null);
         try {
-            const qs = new URLSearchParams({ limit: '100' });
+            const qs = new URLSearchParams({ limit: '200' });
             if (status === 'pending' || status === 'paid' || status === 'submitted') {
                 qs.set('status', status);
             } else if (status === 'overdue') {

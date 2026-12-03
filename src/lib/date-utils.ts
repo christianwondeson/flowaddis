@@ -9,12 +9,53 @@ export function formatDateLocal(date: Date): string {
 }
 
 /**
- * Parses a YYYY-MM-DD string into a Date object at midnight local time.
+ * Parses a YYYY-MM-DD (or YYYY-MM-DDTHH:mm...) string into a Date object at midnight local time.
  */
 export function parseDateLocal(dateStr: string): Date {
     if (!dateStr) return new Date();
-    const [year, month, day] = dateStr.split('-').map(Number);
-    return new Date(year, month - 1, day);
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr.trim());
+    if (match) {
+        return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    }
+    const parsed = new Date(dateStr);
+    return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+export type DateTimeParts = {
+    date: string;
+    hour: string;
+    minute: string;
+};
+
+/** Parse a `datetime-local` (`YYYY-MM-DDTHH:mm`) or ISO datetime string into local parts. */
+export function parseDateTimeParts(value?: string | null): DateTimeParts | null {
+    if (!value) return null;
+    const trimmed = value.trim();
+    const localMatch = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(trimmed);
+    if (localMatch) {
+        return {
+            date: localMatch[1],
+            hour: localMatch[2],
+            minute: localMatch[3],
+        };
+    }
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return {
+        date: formatDateLocal(parsed),
+        hour: String(parsed.getHours()).padStart(2, '0'),
+        minute: String(parsed.getMinutes()).padStart(2, '0'),
+    };
+}
+
+/** Combine local `YYYY-MM-DD`, hour (`00`-`23`), and minute (`00`-`59`) into `datetime-local` format. */
+export function formatDateTimeValue(
+    date: string,
+    hour: string,
+    minute: string,
+): string {
+    if (!date) return '';
+    return `${date}T${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
 }
 
 /**

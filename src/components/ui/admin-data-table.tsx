@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
 import { AdminLoader, EmptyValue } from '@/components/ui/admin-loader';
 import {
@@ -10,6 +10,12 @@ import {
     Columns3,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import {
+    ADMIN_PAGE_SIZE,
+    ADMIN_PAGE_SIZE_OPTIONS,
+    computePagination,
+    mergePageSizeOptions,
+} from '@/lib/admin-pagination';
 import {
     DropdownMenu,
     DropdownMenuCheckboxItem,
@@ -40,9 +46,11 @@ type Props<T> = {
     emptyLabel?: string;
     /** 1-based page */
     page: number;
-    pageSize: number;
+    pageSize?: number;
+    pageSizeOptions?: readonly number[];
     total: number;
     onPageChange: (page: number) => void;
+    onPageSizeChange?: (pageSize: number) => void;
     className?: string;
     /** Sticky header like rates calendar */
     stickyHeader?: boolean;
@@ -50,15 +58,72 @@ type Props<T> = {
     onRowClick?: (row: T) => void;
     /** Inline expand panel under the row (Booking.com-style). */
     renderExpanded?: (row: T) => React.ReactNode;
-    /** Persist column visibility under this key (localStorage). */
+    /** Persist column visibility and entries-per-page under this key (localStorage). */
     columnPrefsKey?: string;
     /** Minimum table width for horizontal scroll on dense grids. */
     minTableWidth?: number;
 };
 
+const PREFS_EVENT = 'admin-table-prefs-change';
+
+function subscribeTablePrefs(onStoreChange: () => void): () => void {
+    if (typeof window === 'undefined') return () => {};
+    window.addEventListener(PREFS_EVENT, onStoreChange);
+    window.addEventListener('storage', onStoreChange);
+    return () => {
+        window.removeEventListener(PREFS_EVENT, onStoreChange);
+        window.removeEventListener('storage', onStoreChange);
+    };
+}
+
+function readStoredPageSize(columnPrefsKey?: string): number | null {
+    if (!columnPrefsKey || typeof window === 'undefined') return null;
+    try {
+        const raw = window.localStorage.getItem(
+            `admin-table-page-size:${columnPrefsKey}`,
+        );
+        const parsed = raw ? Number(raw) : NaN;
+        return Number.isFinite(parsed) && parsed > 0
+            ? Math.floor(parsed)
+            : null;
+    } catch {
+        return null;
+    }
+}
+
+function readStoredVisibleRaw(columnPrefsKey?: string): string | null {
+    if (!columnPrefsKey || typeof window === 'undefined') return null;
+    try {
+        return window.localStorage.getItem(`admin-table-cols:${columnPrefsKey}`);
+    } catch {
+        return null;
+    }
+}
+
+function parseVisibleIds<T>(
+    raw: string | null,
+    columns: AdminColumn<T>[],
+    defaultVisible: Set<string>,
+): Set<string> | null {
+    if (!raw) return null;
+    try {
+        const parsed = JSON.parse(raw) as string[];
+        if (!Array.isArray(parsed) || parsed.length === 0) return null;
+        const next = new Set(
+            parsed.filter((id) => columns.some((c) => c.id === id)),
+        );
+        for (const c of columns) {
+            if (c.alwaysVisible) next.add(c.id);
+        }
+        return next.size === 0 ? defaultVisible : next;
+    } catch {
+        return null;
+    }
+}
+
 /**
  * Shared admin / hotel-portal table: wide layout, sticky header,
- * expandable rows, and column show/hide.
+ * expandable rows, entries-per-page selector, and column show/hide.
  */
 export function AdminDataTable<T>({
     columns,
@@ -68,9 +133,11 @@ export function AdminDataTable<T>({
     loadingLabel = 'Loading…',
     emptyLabel = 'No records found',
     page,
-    pageSize,
+    pageSize = ADMIN_PAGE_SIZE,
+    pageSizeOptions = ADMIN_PAGE_SIZE_OPTIONS,
     total,
     onPageChange,
+    onPageSizeChange,
     className,
     stickyHeader = true,
     onRowClick,
@@ -78,9 +145,49 @@ export function AdminDataTable<T>({
     columnPrefsKey,
     minTableWidth = 1100,
 }: Props<T>) {
-    const totalPages = Math.max(1, Math.ceil(total / pageSize));
-    const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
-    const to = Math.min(total, page * pageSize);
+    const [unkeyedPageSize, setUnkeyedPageSize] = useState<number | null>(null);
+    const storedPageSize = useSyncExternalStore(
+        subscribeTablePrefs,
+        () => readStoredPageSize(columnPrefsKey),
+        () => null,
+    );
+
+    const effectivePageSize = onPageSizeChange
+        ? pageSize
+        : (storedPageSize ?? unkeyedPageSize ?? pageSize);
+    const sizeOptions = useMemo(
+        () => mergePageSizeOptions(pageSizeOptions, effectivePageSize),
+        [pageSizeOptions, effectivePageSize],
+    );
+
+    const {
+        page: safePage,
+        totalPages,
+        from,
+        to,
+        startIndex,
+    } = computePagination(page, effectivePageSize, total);
+
+    const handlePageSizeChange = (nextSize: number) => {
+        if (!Number.isFinite(nextSize) || nextSize <= 0) return;
+        const normalized = Math.floor(nextSize);
+        if (onPageSizeChange) {
+            onPageSizeChange(normalized);
+        } else if (columnPrefsKey && typeof window !== 'undefined') {
+            try {
+                window.localStorage.setItem(
+                    `admin-table-page-size:${columnPrefsKey}`,
+                    String(normalized),
+                );
+                window.dispatchEvent(new Event(PREFS_EVENT));
+            } catch {
+                setUnkeyedPageSize(normalized);
+            }
+        } else {
+            setUnkeyedPageSize(normalized);
+        }
+        onPageChange(1);
+    };
 
     const defaultVisible = useMemo(() => {
         const ids = new Set<string>();
@@ -90,45 +197,37 @@ export function AdminDataTable<T>({
         return ids;
     }, [columns]);
 
-    const [visibleIds, setVisibleIds] = useState<Set<string>>(defaultVisible);
+    const [unkeyedVisibleIds, setUnkeyedVisibleIds] = useState<Set<string> | null>(
+        null,
+    );
+    const storedVisibleRaw = useSyncExternalStore(
+        subscribeTablePrefs,
+        () => readStoredVisibleRaw(columnPrefsKey),
+        () => null,
+    );
+    const visibleIds = useMemo(
+        () =>
+            parseVisibleIds(storedVisibleRaw, columns, defaultVisible) ??
+            unkeyedVisibleIds ??
+            defaultVisible,
+        [storedVisibleRaw, columns, defaultVisible, unkeyedVisibleIds],
+    );
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
-    useEffect(() => {
-        if (!columnPrefsKey || typeof window === 'undefined') {
-            setVisibleIds(defaultVisible);
-            return;
-        }
-        try {
-            const raw = window.localStorage.getItem(
-                `admin-table-cols:${columnPrefsKey}`,
-            );
-            if (!raw) {
-                setVisibleIds(defaultVisible);
-                return;
-            }
-            const parsed = JSON.parse(raw) as string[];
-            if (!Array.isArray(parsed) || parsed.length === 0) {
-                setVisibleIds(defaultVisible);
-                return;
-            }
-            const next = new Set(parsed.filter((id) => columns.some((c) => c.id === id)));
-            for (const c of columns) {
-                if (c.alwaysVisible) next.add(c.id);
-            }
-            if (next.size === 0) setVisibleIds(defaultVisible);
-            else setVisibleIds(next);
-        } catch {
-            setVisibleIds(defaultVisible);
-        }
-    }, [columnPrefsKey, columns, defaultVisible]);
-
     const persistVisible = (next: Set<string>) => {
-        setVisibleIds(next);
-        if (!columnPrefsKey || typeof window === 'undefined') return;
-        window.localStorage.setItem(
-            `admin-table-cols:${columnPrefsKey}`,
-            JSON.stringify([...next]),
-        );
+        if (columnPrefsKey && typeof window !== 'undefined') {
+            try {
+                window.localStorage.setItem(
+                    `admin-table-cols:${columnPrefsKey}`,
+                    JSON.stringify([...next]),
+                );
+                window.dispatchEvent(new Event(PREFS_EVENT));
+                return;
+            } catch {
+                /* fall back to local state */
+            }
+        }
+        setUnkeyedVisibleIds(next);
     };
 
     const toggleColumn = (id: string, on: boolean) => {
@@ -147,12 +246,11 @@ export function AdminDataTable<T>({
     const colCount = visibleColumns.length + (renderExpanded ? 1 : 0);
 
     const pageRows = useMemo(() => {
-        if (rows.length === total && total > pageSize) {
-            const start = (page - 1) * pageSize;
-            return rows.slice(start, start + pageSize);
+        if (rows.length === total && total > effectivePageSize) {
+            return rows.slice(startIndex, startIndex + effectivePageSize);
         }
         return rows;
-    }, [rows, page, pageSize, total]);
+    }, [rows, startIndex, effectivePageSize, total]);
 
     const toggleExpand = (id: string) => {
         setExpandedIds((prev) => {
@@ -170,7 +268,25 @@ export function AdminDataTable<T>({
                 className,
             )}
         >
-            <div className="flex items-center justify-end gap-2 px-3 py-2 border-b border-slate-100 bg-slate-50/60">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 bg-slate-50/60">
+                <label className="flex items-center gap-2 text-xs text-slate-600 font-medium">
+                    <span>Show</span>
+                    <select
+                        aria-label="Entries per page"
+                        value={effectivePageSize}
+                        onChange={(e) =>
+                            handlePageSizeChange(Number(e.target.value))
+                        }
+                        className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-brand-dark shadow-xs focus:outline-none focus:ring-2 focus:ring-brand-primary/30"
+                    >
+                        {sizeOptions.map((n) => (
+                            <option key={n} value={n}>
+                                {n}
+                            </option>
+                        ))}
+                    </select>
+                    <span>entries</span>
+                </label>
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                         <Button
@@ -336,21 +452,21 @@ export function AdminDataTable<T>({
                         type="button"
                         size="sm"
                         variant="outline"
-                        disabled={loading || page <= 1}
-                        onClick={() => onPageChange(page - 1)}
+                        disabled={loading || safePage <= 1}
+                        onClick={() => onPageChange(safePage - 1)}
                     >
                         <ChevronLeft className="w-4 h-4" />
                         Prev
                     </Button>
                     <span className="text-xs font-semibold text-brand-dark tabular-nums">
-                        Page {page} / {totalPages}
+                        Page {safePage} / {totalPages}
                     </span>
                     <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        disabled={loading || page >= totalPages}
-                        onClick={() => onPageChange(page + 1)}
+                        disabled={loading || safePage >= totalPages}
+                        onClick={() => onPageChange(safePage + 1)}
                     >
                         Next
                         <ChevronRight className="w-4 h-4" />
@@ -361,4 +477,4 @@ export function AdminDataTable<T>({
     );
 }
 
-export const ADMIN_PAGE_SIZE = 10;
+export { ADMIN_PAGE_SIZE, ADMIN_PAGE_SIZE_OPTIONS };
