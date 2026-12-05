@@ -190,6 +190,18 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
     const [localPhone, setLocalPhone] = useState(formattedBookingPhone);
     const [localPhoneError, setLocalPhoneError] = useState<string | null>(null);
 
+    const renderMobileCardTip = () => (
+        <div className="xl:hidden flex items-start gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+            <span>
+                On mobile, tap your keyboard&apos;s{' '}
+                <strong className="text-slate-800">Scan Card / Saved Cards</strong>,{' '}
+                <strong className="text-slate-800">Apple Pay</strong>, or{' '}
+                <strong className="text-slate-800">Google Pay</strong> directly on the gateway screen for PCI-safe card entry.
+            </span>
+        </div>
+    );
+
     // Sync formatted booking phone if it becomes available asynchronously
     useEffect(() => {
         if (formattedBookingPhone && formattedBookingPhone !== localPhone) {
@@ -1251,6 +1263,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
                                 </div>
                             )}
                         </motion.div>
+                        {renderMobileCardTip()}
                         <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
                             <Button
                                 variant="outline"
@@ -1292,6 +1305,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
                                 </div>
                             </div>
                         </motion.div>
+                        {renderMobileCardTip()}
                         <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
                             <Button
                                 variant="outline"

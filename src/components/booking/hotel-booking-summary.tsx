@@ -70,6 +70,15 @@ import { computeStayExtras } from '@/lib/hotel-stay-extras';
 import { useTranslations } from '@/components/providers/locale-provider';
 import { resolveStrapiFileUrl } from '@/lib/admin-cms-client';
 import { cn } from '@/lib/utils';
+import { CameraDocumentScanner } from '@/components/booking/camera-document-scanner';
+import { acquireScannerIdToken } from '@/lib/scanner-auth';
+import {
+    notifyIdentityScanOutcome,
+    resolveIdentityNames,
+    resolveMatchingPhoneCountry,
+    toIdentityMetadataSnapshot,
+} from '@/lib/scanner-prefill';
+import type { IdentityScanMetadataSnapshot, ScanIdentityResult } from '@/lib/scanner-types';
 
 export type HotelReserveDraft = {
     hotelId: string;
@@ -162,6 +171,8 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
     const [phoneCountry, setPhoneCountry] = useState('ET');
     const [phone, setPhone] = useState(() => user?.phone || '');
     const [phoneError, setPhoneError] = useState<string | null>(null);
+    const [scannedIdentity, setScannedIdentity] =
+        useState<IdentityScanMetadataSnapshot | null>(null);
 
     // Guest details & booking options
     const [paperlessConfirmation, setPaperlessConfirmation] = useState(true);
@@ -427,9 +438,12 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                 phone: phoneValidation.normalizedE164 || phone.trim(),
             },
             guestName: bookingFor === 'someone_else' && recipientName.trim() ? recipientName.trim() : fullName,
+            guestFirstName: firstName.trim(),
+            guestLastName: lastName.trim(),
             guestEmail: email.trim().toLowerCase(),
             guestPhone: phoneValidation.normalizedE164 || phone.trim(),
             customerName: fullName,
+            ...(scannedIdentity ? { identityScan: scannedIdentity } : {}),
         }),
         [
             checkIn,
@@ -459,6 +473,7 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
             phoneValidation.normalizedE164,
             phone,
             fullName,
+            scannedIdentity,
         ],
     );
 
@@ -1365,6 +1380,29 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                                             <span>Almost done! Just fill in the * required info</span>
                                         </div>
                                     </div>
+
+                                    <CameraDocumentScanner
+                                        mode="identity"
+                                        getAuthToken={() =>
+                                            acquireScannerIdToken({
+                                                email: email.trim().toLowerCase(),
+                                                phone: phoneValidation.normalizedE164 || phone.trim(),
+                                                name: fullName,
+                                            })
+                                        }
+                                        onIdentityScanned={(res: ScanIdentityResult) => {
+                                            const names = resolveIdentityNames(res);
+                                            if (names.firstName) setFirstName(names.firstName);
+                                            if (names.lastName) setLastName(names.lastName);
+                                            const matched = resolveMatchingPhoneCountry(
+                                                res,
+                                                COUNTRY_PHONE_CONFIGS,
+                                            );
+                                            if (matched) setPhoneCountry(matched.code);
+                                            setScannedIdentity(toIdentityMetadataSnapshot(res));
+                                            notifyIdentityScanOutcome(res, names.fullName);
+                                        }}
+                                    />
 
                                     {/* Name fields */}
                                     <div className="grid gap-3 sm:grid-cols-2">

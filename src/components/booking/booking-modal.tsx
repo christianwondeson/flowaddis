@@ -30,6 +30,15 @@ import {
     validatePhoneNumber,
     type CountryPhoneConfig,
 } from '@/lib/phone-validation';
+import { CameraDocumentScanner } from './camera-document-scanner';
+import { acquireScannerIdToken } from '@/lib/scanner-auth';
+import {
+    notifyIdentityScanOutcome,
+    resolveIdentityNames,
+    resolveMatchingPhoneCountry,
+    toIdentityMetadataSnapshot,
+} from '@/lib/scanner-prefill';
+import type { IdentityScanMetadataSnapshot } from '@/lib/scanner-types';
 
 interface BookingModalProps {
     isOpen: boolean;
@@ -162,6 +171,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
     const [step, setStep] = useState<'form' | 'payment' | 'receipt'>(
         startAtPayment ? 'payment' : 'form',
     );
+    const [scannedIdentity, setScannedIdentity] =
+        useState<IdentityScanMetadataSnapshot | null>(null);
     const [bookingData, setBookingData] = useState<any>(() => {
         if (startAtPayment && (initialGuestName || initialGuestEmail || initialGuestPhone)) {
             return {
@@ -381,6 +392,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             customerName: guestName,
             email: guestEmail,
             phone: guestPhone,
+            ...(scannedIdentity ? { identityScan: scannedIdentity } : {}),
         };
     }, [
         bookingData,
@@ -389,6 +401,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
         guestNameResolved,
         guestPhoneResolved,
         hotelAdults,
+        scannedIdentity,
     ]);
 
     const {
@@ -694,6 +707,30 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                                         <span className="text-gray-500 font-medium text-sm">{t('bookingUi.unitSuffix')}</span>
                                     </p>
                                 </div>
+
+                                <CameraDocumentScanner
+                                    mode="identity"
+                                    getAuthToken={() =>
+                                        acquireScannerIdToken({
+                                            email: watch('email'),
+                                            phone: watch('phone'),
+                                            name: watch('name'),
+                                        })
+                                    }
+                                    onIdentityScanned={(res) => {
+                                        const names = resolveIdentityNames(res);
+                                        if (names.fullName) {
+                                            setValue('name', names.fullName, { shouldValidate: true });
+                                        }
+                                        const matched = resolveMatchingPhoneCountry(res, COUNTRIES);
+                                        if (matched) {
+                                            setCountryCode(matched.code);
+                                            updatePhoneE164(matched, nationalNumber);
+                                        }
+                                        setScannedIdentity(toIdentityMetadataSnapshot(res));
+                                        notifyIdentityScanOutcome(res, names.fullName);
+                                    }}
+                                />
 
                                 <Input
                                     id="name"

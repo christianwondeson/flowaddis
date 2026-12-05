@@ -26,6 +26,15 @@ import {
     validatePhoneNumber,
     type CountryPhoneConfig,
 } from '@/lib/phone-validation';
+import { CameraDocumentScanner } from './camera-document-scanner';
+import { acquireScannerIdToken } from '@/lib/scanner-auth';
+import {
+    notifyIdentityScanOutcome,
+    resolveIdentityNames,
+    resolveMatchingPhoneCountry,
+    toIdentityMetadataSnapshot,
+} from '@/lib/scanner-prefill';
+import type { IdentityScanMetadataSnapshot } from '@/lib/scanner-types';
 
 interface FlightBookingModalProps {
     isOpen: boolean;
@@ -92,6 +101,8 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
         [countryCode],
     );
     const [nationalNumber, setNationalNumber] = useState<string>('');
+    const [scannedIdentity, setScannedIdentity] =
+        useState<IdentityScanMetadataSnapshot | null>(null);
 
     /** RapidAPI flight offer token  required for server-side price verification at checkout */
     const flightOfferToken =
@@ -284,6 +295,29 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
                                     )}
                                 </div>
 
+                                <CameraDocumentScanner
+                                    mode="identity"
+                                    triggerLabel="Scan Passport to Autofill Passenger Name"
+                                    getAuthToken={() =>
+                                        acquireScannerIdToken({
+                                            email: user?.email || undefined,
+                                        })
+                                    }
+                                    onIdentityScanned={(res) => {
+                                        const names = resolveIdentityNames(res);
+                                        if (names.fullName) {
+                                            setValue('name', names.fullName, { shouldValidate: true });
+                                        }
+                                        const matched = resolveMatchingPhoneCountry(res, COUNTRIES);
+                                        if (matched) {
+                                            setCountryCode(matched.code);
+                                            updatePhoneE164(matched, nationalNumber);
+                                        }
+                                        setScannedIdentity(toIdentityMetadataSnapshot(res));
+                                        notifyIdentityScanOutcome(res, names.fullName);
+                                    }}
+                                />
+
                                 <Input
                                     id="name"
                                     label="Passenger Full Name"
@@ -404,6 +438,7 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
                                     customerName: (bookingData as FlightBookingFormData | null)?.name,
                                     email: (bookingData as FlightBookingFormData | null)?.email,
                                     phone: (bookingData as FlightBookingFormData | null)?.phone,
+                                    ...(scannedIdentity ? { identityScan: scannedIdentity } : {}),
                                 }}
                                 customerPhone={(bookingData as FlightBookingFormData | null)?.phone}
                             />
