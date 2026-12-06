@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getSafeBackendBaseUrl } from '@/lib/safe-backend-url';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: Request) {
     try {
         const { searchParams } = new URL(req.url);
@@ -10,7 +12,7 @@ export async function GET(req: Request) {
             const v = searchParams.get(key);
             if (v) url.searchParams.set(key, v);
         }
-        const res = await fetch(url.toString(), { next: { revalidate: 30 } });
+        const res = await fetch(url.toString(), { cache: 'no-store' });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
             return NextResponse.json(

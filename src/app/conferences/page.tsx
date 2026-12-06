@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/date-field';
 import { formatAdminDate } from '@/lib/admin-date-format';
 import { formatDateLocal } from '@/lib/date-utils';
+import { normalizeProductImages } from '@/lib/admin-products-api';
 
 type ApiItem = {
     id: string;
@@ -27,11 +28,18 @@ type ApiItem = {
     hotel_name: string;
     hotel_city?: string | null;
     hotel_location?: string | null;
+    venue_name?: string | null;
+    city?: string | null;
+    location?: string | null;
     name: string;
     capacity: number;
+    area_sqm?: number | null;
     price: number;
     currency: string;
+    price_unit?: string;
+    setup_styles?: string[];
     image_url?: string | null;
+    images?: string[];
     features?: string[];
     description?: string | null;
 };
@@ -58,19 +66,34 @@ export default function ConferencesPage() {
             const data = await res.json().catch(() => ({}));
             const rows = (data.items || []) as ApiItem[];
             setItems(
-                rows.map((r) => ({
-                    id: r.id,
-                    hotel_id: r.hotel_id,
-                    hotel_name: r.hotel_name,
-                    name: r.name,
-                    location: r.hotel_location || r.hotel_city || 'Addis Ababa',
-                    capacity: r.capacity,
-                    price: r.price,
-                    currency: r.currency || 'ETB',
-                    features: Array.isArray(r.features) ? r.features : [],
-                    image: r.image_url,
-                    description: r.description,
-                })),
+                rows.map((r) => {
+                    const images = normalizeProductImages(r.image_url, r.images);
+                    const locationParts = [
+                        r.location || r.hotel_location,
+                        r.city || r.hotel_city,
+                    ].filter(Boolean);
+                    return {
+                        id: r.id,
+                        hotel_id: r.hotel_id,
+                        hotel_name: r.hotel_name,
+                        name: r.name,
+                        venue_name: r.venue_name ?? null,
+                        location:
+                            locationParts.join(', ') || 'Addis Ababa',
+                        capacity: r.capacity,
+                        area_sqm: r.area_sqm ?? null,
+                        price: r.price,
+                        currency: r.currency || 'ETB',
+                        price_unit: r.price_unit || 'per_day',
+                        setup_styles: Array.isArray(r.setup_styles)
+                            ? r.setup_styles
+                            : [],
+                        features: Array.isArray(r.features) ? r.features : [],
+                        image: images[0] ?? null,
+                        images,
+                        description: r.description,
+                    };
+                }),
             );
         } catch {
             setItems([]);

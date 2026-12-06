@@ -19,10 +19,14 @@ export type HotelMediaPhoto = {
 };
 
 type Props = {
-    hotelId: string;
+    hotelId?: string;
     label?: string;
     category?: string;
     disabled?: boolean;
+    /** Allowed MIME/extensions (defaults to JPEG/PNG/WebP/GIF images). */
+    accept?: string;
+    /** Whether multiple files may be picked at once (defaults to true). */
+    multiple?: boolean;
     /** Hint under the button (defaults to multi-upload copy). */
     hint?: string;
     onUploaded: (photos: HotelMediaPhoto[]) => void | Promise<void>;
@@ -39,6 +43,8 @@ export function HotelImageUploader({
     label = 'Upload images',
     category,
     disabled,
+    accept = 'image/jpeg,image/png,image/webp,image/gif',
+    multiple = true,
     hint,
     onUploaded,
 }: Props) {
@@ -73,8 +79,8 @@ export function HotelImageUploader({
             await onUploaded(all);
             toast.success(
                 all.length === 1
-                    ? '1 image uploaded'
-                    : `${all.length} images uploaded for this gallery`,
+                    ? '1 file uploaded'
+                    : `${all.length} files uploaded`,
             );
         } catch (err) {
             toast.error((err as Error).message || 'Upload failed');
@@ -91,8 +97,8 @@ export function HotelImageUploader({
                 <input
                     ref={inputRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
-                    multiple
+                    accept={accept}
+                    multiple={multiple}
                     className="sr-only"
                     onChange={onPick}
                     disabled={disabled || uploading}
