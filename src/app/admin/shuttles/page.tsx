@@ -56,6 +56,8 @@ export default function AdminShuttlesPage() {
             if (!q) return true;
             return [
                 row.name,
+                row.provider_name,
+                row.provider_phone,
                 row.hotel_name,
                 row.from,
                 row.to,
@@ -302,7 +304,7 @@ export default function AdminShuttlesPage() {
                         {hotels.map((h) => (
                             <option key={h.id} value={h.id}>
                                 {h.is_platform_catalog
-                                    ? 'BookAddis Showcase (Platform)'
+                                    ? 'Standalone / Independent Cars'
                                     : h.name}
                             </option>
                         ))}
@@ -409,8 +411,14 @@ export default function AdminShuttlesPage() {
                                                             </div>
                                                             <div className="text-[11px] text-gray-400 mt-0.5">
                                                                 {row.is_platform_catalog
-                                                                    ? 'BookAddis Showcase'
-                                                                    : row.hotel_name}
+                                                                    ? row.provider_name ||
+                                                                      'Standalone Car / Fleet'
+                                                                    : row.provider_name
+                                                                      ? `${row.provider_name} (${row.hotel_name})`
+                                                                      : row.hotel_name}
+                                                                {row.provider_phone
+                                                                    ? ` · ${row.provider_phone}`
+                                                                    : ''}
                                                             </div>
                                                         </div>
                                                     </div>

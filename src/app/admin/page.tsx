@@ -24,6 +24,8 @@ import {
     ShieldCheck,
     Compass,
     Sparkles,
+    Briefcase,
+    Bus,
 } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -1059,7 +1061,7 @@ export default function AdminDashboard() {
             )}
 
             {/* Quick Navigation Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <Link
                     href="/admin/partners?tab=hotels"
                     className="bg-gradient-to-br from-brand-primary to-brand-secondary p-6 rounded-2xl text-white hover:shadow-lg transition-all group"
@@ -1068,6 +1070,26 @@ export default function AdminDashboard() {
                     <h3 className="font-bold text-lg">Hotels Workspace</h3>
                     <p className="text-white/80 text-xs mt-1">
                         Partners, Direct inventory & publishing
+                    </p>
+                </Link>
+                <Link
+                    href="/admin/conferences"
+                    className="bg-gradient-to-br from-teal-700 to-brand-primary p-6 rounded-2xl text-white hover:shadow-lg transition-all group"
+                >
+                    <Briefcase className="w-8 h-8 mb-3 group-hover:scale-110 transition-transform" />
+                    <h3 className="font-bold text-lg">Conference Halls</h3>
+                    <p className="text-white/80 text-xs mt-1">
+                        Add &amp; manage hotel or standalone meeting venues
+                    </p>
+                </Link>
+                <Link
+                    href="/admin/shuttles"
+                    className="bg-gradient-to-br from-emerald-700 to-teal-600 p-6 rounded-2xl text-white hover:shadow-lg transition-all group"
+                >
+                    <Bus className="w-8 h-8 mb-3 group-hover:scale-110 transition-transform" />
+                    <h3 className="font-bold text-lg">Shuttles &amp; Cars</h3>
+                    <p className="text-white/80 text-xs mt-1">
+                        Add &amp; manage fleet vehicles, drivers &amp; routes
                     </p>
                 </Link>
                 <Link
@@ -1091,8 +1113,8 @@ export default function AdminDashboard() {
                     className="bg-gradient-to-br from-gray-700 to-brand-dark p-6 rounded-2xl text-white hover:shadow-lg transition-all group"
                 >
                     <Calendar className="w-8 h-8 mb-3 group-hover:scale-110 transition-transform" />
-                    <h3 className="font-bold text-lg">Support & Inquiries</h3>
-                    <p className="text-white/80 text-xs mt-1">Disputes, customer cases & tickets</p>
+                    <h3 className="font-bold text-lg">Support &amp; Inquiries</h3>
+                    <p className="text-white/80 text-xs mt-1">Disputes, customer cases &amp; tickets</p>
                 </Link>
             </div>
         </div>

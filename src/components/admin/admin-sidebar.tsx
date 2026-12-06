@@ -19,6 +19,8 @@ import {
     ChevronRight,
     UserCheck,
     Globe,
+    Briefcase,
+    Bus,
     type LucideIcon,
 } from 'lucide-react';
 import { Logo } from '@/components/shared/logo';
@@ -46,6 +48,8 @@ export const SUPER_ADMIN_GROUPS: AdminNavGroup[] = [
         items: [
             { name: 'Hotels & Partners', path: '/admin/partners', icon: Hotel },
             { name: 'Hotel Extranet', path: '/admin/hotel', icon: Globe },
+            { name: 'Conference Halls', path: '/admin/conferences', icon: Briefcase },
+            { name: 'Shuttles & Cars', path: '/admin/shuttles', icon: Bus },
             { name: 'Manage Flights', path: '/admin/flights', icon: Plane },
         ],
     },

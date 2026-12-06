@@ -61,6 +61,8 @@ export default function AdminConferencesPage() {
             if (!q) return true;
             return [
                 row.name,
+                row.provider_name,
+                row.provider_phone,
                 row.hotel_name,
                 row.venue_name,
                 row.city,
@@ -302,7 +304,7 @@ export default function AdminConferencesPage() {
                         {hotels.map((h) => (
                             <option key={h.id} value={h.id}>
                                 {h.is_platform_catalog
-                                    ? 'BookAddis Showcase (Platform)'
+                                    ? 'Standalone / Independent Venues'
                                     : h.name}
                             </option>
                         ))}
@@ -403,9 +405,17 @@ export default function AdminConferencesPage() {
                                                 <td className="px-5 py-4 text-sm">
                                                     <div className="font-semibold text-gray-800">
                                                         {row.is_platform_catalog
-                                                            ? 'BookAddis Showcase'
-                                                            : row.hotel_name}
+                                                            ? row.provider_name ||
+                                                              'Standalone Venue'
+                                                            : row.provider_name
+                                                              ? `${row.provider_name} (${row.hotel_name})`
+                                                              : row.hotel_name}
                                                     </div>
+                                                    {row.provider_phone ? (
+                                                        <div className="text-[11px] text-gray-500">
+                                                            Contact: {row.provider_phone}
+                                                        </div>
+                                                    ) : null}
                                                     <div className="flex items-center gap-1 text-xs text-gray-500 mt-0.5">
                                                         <MapPin className="w-3 h-3 shrink-0" />
                                                         {[row.location, row.city || row.hotel_city]

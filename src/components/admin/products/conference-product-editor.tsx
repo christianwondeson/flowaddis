@@ -22,6 +22,8 @@ import {
 export type ConferenceFormValues = {
     id?: string;
     hotel_id: string;
+    provider_name: string;
+    provider_phone: string;
     name: string;
     venue_name: string;
     city: string;
@@ -130,6 +132,8 @@ function buildInitialState(
     return {
         id: initial?.id,
         hotel_id: initial?.hotel_id || defaultHotelId || PLATFORM_HOTEL_VALUE,
+        provider_name: initial?.provider_name || '',
+        provider_phone: initial?.provider_phone || '',
         name: initial?.name || '',
         venue_name: initial?.venue_name || '',
         city: initial?.city || initial?.hotel_city || '',
@@ -292,6 +296,11 @@ export function ConferenceProductEditor({
                     onChange={handleHotelChange}
                     hotels={hotels}
                     disabled={saving}
+                    providerName={form.provider_name}
+                    providerPhone={form.provider_phone}
+                    onProviderNameChange={(v) => setField('provider_name', v)}
+                    onProviderPhoneChange={(v) => setField('provider_phone', v)}
+                    providerNamePlaceholder="e.g. Millennium Event Hall / Skyline Conference Center"
                 />
             ) : null}
 

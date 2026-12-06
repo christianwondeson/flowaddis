@@ -20,44 +20,93 @@ export function HotelAssignmentSelect({
     onChange,
     hotels,
     disabled,
+    providerName,
+    providerPhone,
+    onProviderNameChange,
+    onProviderPhoneChange,
+    providerNamePlaceholder,
 }: {
     value: string;
     onChange: (hotelId: string) => void;
     hotels: AdminHotelOption[];
     disabled?: boolean;
+    providerName?: string;
+    providerPhone?: string;
+    onProviderNameChange?: (v: string) => void;
+    onProviderPhoneChange?: (v: string) => void;
+    providerNamePlaceholder?: string;
 }) {
     const partnerHotels = hotels.filter((h) => !h.is_platform_catalog);
     const platformHotel = hotels.find((h) => h.is_platform_catalog);
     const selectedHotel = partnerHotels.find((h) => h.id === value);
+    const isStandalone = !selectedHotel;
     const isDraftHotel =
         selectedHotel && selectedHotel.status !== 'published';
 
     return (
-        <div className="space-y-1.5 sm:col-span-2">
-            <Label>Assigned Hotel / Listing Owner</Label>
-            <select
-                className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm"
-                value={value}
-                onChange={(e) => onChange(e.target.value)}
-                disabled={disabled}
-            >
-                <option value={platformHotel?.id || PLATFORM_HOTEL_VALUE}>
-                    BookAddis Verified Partners (Platform Showcase — live immediately)
-                </option>
-                {partnerHotels.map((h) => (
-                    <option key={h.id} value={h.id}>
-                        {h.name}
-                        {h.city ? ` (${h.city})` : ''} —{' '}
-                        {h.status === 'published' ? 'Live' : `${h.status} (hidden until hotel published)`}
+        <div className="space-y-3 sm:col-span-2">
+            <div className="space-y-1.5">
+                <Label>Assigned Hotel or Standalone Operator</Label>
+                <select
+                    className="w-full h-10 rounded-lg border border-input bg-background px-3 text-sm"
+                    value={value}
+                    onChange={(e) => onChange(e.target.value)}
+                    disabled={disabled}
+                >
+                    <option value={platformHotel?.id || PLATFORM_HOTEL_VALUE}>
+                        Standalone / Independent Operator (Managed by Super Admin — live immediately)
                     </option>
-                ))}
-            </select>
-            {isDraftHotel ? (
-                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                    Note: &ldquo;{selectedHotel.name}&rdquo; is currently{' '}
-                    <strong>{selectedHotel.status}</strong>. Guests only see items on{' '}
-                    <strong>published</strong> hotels (or use Platform Showcase above for immediate visibility).
-                </p>
+                    {partnerHotels.map((h) => (
+                        <option key={h.id} value={h.id}>
+                            {h.name}
+                            {h.city ? ` (${h.city})` : ''} —{' '}
+                            {h.status === 'published'
+                                ? 'Live'
+                                : `${h.status} (hidden until hotel published)`}
+                        </option>
+                    ))}
+                </select>
+                {isDraftHotel ? (
+                    <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                        Note: &ldquo;{selectedHotel.name}&rdquo; is currently{' '}
+                        <strong>{selectedHotel.status}</strong>. Guests only see items on{' '}
+                        <strong>published</strong> hotels (or use Standalone / Independent Operator above for immediate visibility).
+                    </p>
+                ) : null}
+            </div>
+
+            {onProviderNameChange && onProviderPhoneChange ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <div className="space-y-1">
+                        <Label className="text-xs">
+                            {isStandalone
+                                ? 'Owner / Fleet / Venue Operator Name'
+                                : 'Custom Display Brand / Operator (optional)'}
+                        </Label>
+                        <Input
+                            value={providerName || ''}
+                            onChange={(e) => onProviderNameChange(e.target.value)}
+                            placeholder={
+                                providerNamePlaceholder ||
+                                'e.g. Abyssinia Executive Fleet / Millennium Hall'
+                            }
+                            disabled={disabled}
+                            className="bg-white h-9 text-sm"
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">
+                            Operator Contact Phone (Super Admin internal)
+                        </Label>
+                        <Input
+                            value={providerPhone || ''}
+                            onChange={(e) => onProviderPhoneChange(e.target.value)}
+                            placeholder="+251 911 ..."
+                            disabled={disabled}
+                            className="bg-white h-9 text-sm"
+                        />
+                    </div>
+                </div>
             ) : null}
         </div>
     );

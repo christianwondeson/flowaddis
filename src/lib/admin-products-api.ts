@@ -21,6 +21,8 @@ export type AdminShuttleProduct = {
     hotel_location: string | null;
     hotel_status: string;
     is_platform_catalog: boolean;
+    provider_name?: string | null;
+    provider_phone?: string | null;
     name: string;
     from: string;
     to: string;
@@ -59,6 +61,8 @@ export type AdminConferenceProduct = {
     hotel_location: string | null;
     hotel_status: string;
     is_platform_catalog: boolean;
+    provider_name?: string | null;
+    provider_phone?: string | null;
     name: string;
     venue_name: string | null;
     city: string | null;
@@ -151,6 +155,8 @@ export function formatPriceUnit(unit?: string | null): string {
 
 export function buildConferenceApiPayload(values: {
     hotel_id: string;
+    provider_name?: string;
+    provider_phone?: string;
     name: string;
     venue_name?: string;
     city?: string;
@@ -168,6 +174,8 @@ export function buildConferenceApiPayload(values: {
 }) {
     return {
         hotel_id: values.hotel_id || PLATFORM_HOTEL_VALUE,
+        provider_name: values.provider_name?.trim() || undefined,
+        provider_phone: values.provider_phone?.trim() || undefined,
         name: values.name,
         venue_name: values.venue_name || undefined,
         city: values.city || undefined,
@@ -188,6 +196,8 @@ export function buildConferenceApiPayload(values: {
 
 export function buildShuttleApiPayload(values: {
     hotel_id: string;
+    provider_name?: string;
+    provider_phone?: string;
     name: string;
     from: string;
     to: string;
@@ -216,6 +226,8 @@ export function buildShuttleApiPayload(values: {
 }) {
     return {
         hotel_id: values.hotel_id || PLATFORM_HOTEL_VALUE,
+        provider_name: values.provider_name?.trim() || undefined,
+        provider_phone: values.provider_phone?.trim() || undefined,
         name: values.name,
         from: values.from,
         to: values.to,

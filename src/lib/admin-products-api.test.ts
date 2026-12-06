@@ -40,6 +40,8 @@ describe('admin-products-api helpers', () => {
     it('builds structured conference and shuttle payloads for NestJS DTOs', () => {
         const conf = buildConferenceApiPayload({
             hotel_id: '',
+            provider_name: 'Millennium Convention Center',
+            provider_phone: '+251911223344',
             name: 'Grand Ballroom',
             venue_name: 'East Wing',
             city: 'Addis Ababa',
@@ -56,6 +58,8 @@ describe('admin-products-api helpers', () => {
             status: 'active',
         });
         expect(conf.hotel_id).toBe(PLATFORM_HOTEL_VALUE);
+        expect(conf.provider_name).toBe('Millennium Convention Center');
+        expect(conf.provider_phone).toBe('+251911223344');
         expect(conf.capacity).toBe(250);
         expect(conf.area_sqm).toBe(400);
         expect(conf.price).toBe(45000);
