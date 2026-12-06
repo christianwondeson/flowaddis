@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSafeBackendBaseUrl } from '@/lib/safe-backend-url';
+import { fetchWithRetry } from '@/lib/fetch-with-retry';
 
 /** Proxy Nest GET /api/v1/hotels/:id (published Direct / PMS hotel). */
 export async function GET(
@@ -13,9 +14,9 @@ export async function GET(
             return NextResponse.json({ error: 'Hotel not found' }, { status: 404 });
         }
         const backend = getSafeBackendBaseUrl();
-        const res = await fetch(
+        const res = await fetchWithRetry(
             `${backend}/api/v1/hotels/${encodeURIComponent(hotelId)}`,
-            { next: { revalidate: 30 } },
+            { cache: 'no-store', retries: 1, timeoutMs: 9000 },
         );
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {

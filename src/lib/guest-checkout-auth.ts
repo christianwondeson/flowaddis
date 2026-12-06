@@ -50,19 +50,22 @@ function hasGuestContact(contact?: GuestCheckoutContact): contact is GuestChecko
     );
 }
 
-async function signInWithAdminGuestToken(contact: GuestCheckoutContact): Promise<FirebaseUser> {
+async function fetchAndSignInCustomToken(
+    endpoint: string,
+    payload?: Record<string, string>,
+): Promise<FirebaseUser> {
     if (!auth) {
         throw new Error('Authentication is not available. Refresh the page and try again.');
     }
 
-    const res = await fetch('/api/checkout/guest-token', {
+    const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            email: contact.email.trim().toLowerCase(),
-            phone: contact.phone!.trim(),
-            ...(contact.name ? { name: contact.name.trim() } : {}),
-        }),
+        ...(payload
+            ? {
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(payload),
+              }
+            : {}),
     });
 
     const data = (await res.json().catch(() => ({}))) as {
@@ -75,12 +78,44 @@ async function signInWithAdminGuestToken(contact: GuestCheckoutContact): Promise
         throw new Error(
             data.message ||
                 data.error ||
-                'Could not start guest checkout. Please sign in and try again.',
+                'Could not start guest session. Please sign in and try again.',
         );
     }
 
     const cred = await signInWithCustomToken(auth, data.customToken);
     return cred.user;
+}
+
+async function signInWithAdminGuestToken(contact: GuestCheckoutContact): Promise<FirebaseUser> {
+    return fetchAndSignInCustomToken('/api/checkout/guest-token', {
+        email: contact.email.trim().toLowerCase(),
+        phone: contact.phone!.trim(),
+        ...(contact.name ? { name: contact.name.trim() } : {}),
+    });
+}
+
+/**
+ * Returns a Firebase ID token for guest ID scanning before contact details are entered.
+ */
+export async function ensureScannerGuestIdToken(
+    contact?: Partial<GuestCheckoutContact>,
+): Promise<string> {
+    if (!auth) {
+        throw new Error('Authentication is not available. Refresh the page and try again.');
+    }
+
+    const existing = auth.currentUser;
+    if (existing) {
+        return existing.getIdToken(true);
+    }
+
+    if (hasGuestContact(contact as GuestCheckoutContact | undefined)) {
+        const user = await signInWithAdminGuestToken(contact as GuestCheckoutContact);
+        return user.getIdToken(true);
+    }
+
+    const user = await fetchAndSignInCustomToken('/api/scanner/guest-token');
+    return user.getIdToken(true);
 }
 
 /**

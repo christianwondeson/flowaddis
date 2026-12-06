@@ -1,26 +1,27 @@
 import type { Metadata } from 'next';
-import React from 'react';
+import React, { cache } from 'react';
 import { HotelJsonLd } from '@/components/seo/json-ld';
 import { getHotelCoverUrl } from '@/lib/hotel-brand';
+import { getSafeBackendBaseUrl } from '@/lib/safe-backend-url';
 
 type Props = {
     params: Promise<{ id: string }>;
     children: React.ReactNode;
 };
 
-async function fetchHotelMeta(id: string) {
+const fetchHotelMeta = cache(async (id: string) => {
     try {
-        const backend = process.env.BACKEND_URL || 'https://api-prod.bookaddis.com';
+        const backend = getSafeBackendBaseUrl();
         const res = await fetch(`${backend}/api/v1/hotels/${encodeURIComponent(id)}`, {
-            next: { revalidate: 3600 },
-            signal: AbortSignal.timeout(3000),
+            next: { revalidate: 300 },
+            signal: AbortSignal.timeout(5000),
         }).catch(() => null);
         if (!res?.ok) return null;
         return await res.json().catch(() => null);
     } catch {
         return null;
     }
-}
+});
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
     const { id } = await params;

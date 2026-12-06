@@ -10,9 +10,14 @@ import {
     UtensilsCrossed,
     Sparkles,
     BedDouble,
+    Calendar as CalendarIcon,
     CreditCard,
+    Pencil,
+    X,
+    Images,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { RoomPhotoLightbox } from '@/components/hotels/room-photo-lightbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
@@ -20,7 +25,6 @@ import { formatCurrency, formatHotelPrice } from '@/lib/currency';
 import { formatAdminDate } from '@/lib/admin-date-format';
 import { formatDateLocal, parseDateLocal } from '@/lib/date-utils';
 import { Hotel, RoomBlock, RoomDetails } from '@/types/api';
-import axios from 'axios';
 import { useTranslations } from '@/components/providers/locale-provider';
 import { isBookaddisBookableHotel } from '@/components/hotels/hotel-inventory-badge';
 import type { Hotel as ListHotel } from '@/types';
@@ -28,6 +32,25 @@ import { resolveStrapiFileUrl } from '@/lib/admin-cms-client';
 import { APP_CONSTANTS } from '@/lib/constants';
 import { useEtbUsdRate } from '@/hooks/use-etb-usd-rate';
 import { normalizePromotions, resolveHotelPromotionDiscount } from '@/lib/hotel-promotions';
+import { axiosGetWithRetry } from '@/lib/fetch-with-retry';
+
+function normalizeRapidApiRoomPayload(data: unknown): Record<string, any> | null {
+    if (!data) return null;
+    if (Array.isArray(data)) {
+        return data.length > 0 && typeof data[0] === 'object' ? (data[0] as Record<string, any>) : null;
+    }
+    if (typeof data === 'object') {
+        const obj = data as Record<string, any>;
+        if (Array.isArray(obj.data) && obj.data.length > 0 && typeof obj.data[0] === 'object') {
+            return obj.data[0];
+        }
+        if (Array.isArray(obj.result) && obj.result.length > 0 && typeof obj.result[0] === 'object') {
+            return obj.result[0];
+        }
+        return obj;
+    }
+    return null;
+}
 
 /** Returns a display-safe room name; never returns 0 or "0". */
 function safeRoomName(val: unknown): string | null {
@@ -87,6 +110,43 @@ function paymentLabel(timings: string[]): string {
     return timings.join(' · ') || 'See rate terms';
 }
 
+function resolveRoomPhotosList(rawUrls: Array<string | undefined | null> | undefined): string[] {
+    if (!Array.isArray(rawUrls)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of rawUrls) {
+        if (typeof raw !== 'string' || !raw.trim()) continue;
+        const resolved = resolveStrapiFileUrl(raw) || raw.trim();
+        const key = resolved.replace(/^https?:\/\//i, '').split('?')[0].replace(/\/+$/, '').toLowerCase();
+        if (!seen.has(key)) {
+            seen.add(key);
+            out.push(resolved);
+        }
+    }
+    return out;
+}
+
+function extractPartnerRoomPhotos(details: RoomDetails | undefined, block: RoomBlock): string[] {
+    const rawFromBlock = Array.isArray((block as { photos?: unknown[] }).photos)
+        ? ((block as { photos?: unknown[] }).photos || []).map((p) =>
+            typeof p === 'string' ? p : (p as { url_max300?: string; url_original?: string; url?: string })?.url_max300 || (p as { url_original?: string })?.url_original || (p as { url?: string })?.url || '',
+        )
+        : [];
+    const rawFromDetails = Array.isArray(details?.photos)
+        ? details.photos.map((p) => p.url_max || p.url_max300 || p.url_original || p.url || p.url_square60 || '')
+        : [];
+    return resolveRoomPhotosList([...rawFromDetails, ...rawFromBlock]);
+}
+
+type ActiveRoomLightbox = {
+    roomName: string;
+    subtitle?: string;
+    images: string[];
+    initialIndex: number;
+    priceLabel?: string;
+    onReserve?: () => void;
+};
+
 /** Infer bed count from free-text bed_configuration for filter matching. */
 function inferBedCount(config: string | null | undefined): number | null {
     const s = String(config || '').toLowerCase().trim();
@@ -138,9 +198,12 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
     const [roomDetails, setRoomDetails] = useState<Record<string, RoomDetails>>({});
     const [directOffers, setDirectOffers] = useState<DirectOffer[]>([]);
     const [selectedRooms, setSelectedRooms] = useState<Record<string, number>>({});
+    const [lightboxRoom, setLightboxRoom] = useState<ActiveRoomLightbox | null>(null);
     const [bedFilter, setBedFilter] = useState<'all' | '1' | '2'>('all');
+    const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [retryTick, setRetryTick] = useState(0);
     const isDirectUuid =
         typeof hotel.id === 'string' &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(hotel.id);
@@ -154,21 +217,25 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
     );
 
     useEffect(() => {
+        const hotelId = hotel.id;
+        if (!hotelId || !checkInDate || !checkOutDate) return;
+
+        let cancelled = false;
         const fetchRooms = async () => {
             try {
                 setIsLoading(true);
                 setError(null);
-                const hotelId = hotel.id;
-                if (!hotelId || !checkInDate || !checkOutDate) return;
 
                 if (canReserve) {
                     const params = new URLSearchParams({
                         checkIn: checkInDate,
                         checkOut: checkOutDate,
                     });
-                    const response = await axios.get(
+                    const response = await axiosGetWithRetry<{ offers?: DirectOffer[] }>(
                         `/api/hotels/direct-availability/${encodeURIComponent(hotelId)}?${params}`,
+                        { retries: 2, timeout: 10_000 },
                     );
+                    if (cancelled) return;
                     setDirectOffers(Array.isArray(response.data?.offers) ? response.data.offers : []);
                     setRooms([]);
                     setRoomDetails({});
@@ -188,32 +255,36 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                     units: 'metric',
                 });
 
-                const response = await axios.get(`/api/hotels/room-list?${params.toString()}`);
-                const data = response.data;
-
-                const hotelData =
-                    Array.isArray(data) && data.length > 0
-                        ? data[0]
-                        : data && typeof data === 'object' && !Array.isArray(data)
-                          ? data
-                          : null;
+                const response = await axiosGetWithRetry(`/api/hotels/room-list?${params.toString()}`, {
+                    retries: 2,
+                    timeout: 10_000,
+                });
+                if (cancelled) return;
+                const hotelData = normalizeRapidApiRoomPayload(response.data);
                 if (hotelData) {
-                    setRooms(hotelData.block || []);
+                    setRooms(Array.isArray(hotelData.block) ? hotelData.block : []);
                     const roomsMap = hotelData.rooms || {};
-                    setRoomDetails(typeof roomsMap === 'object' ? roomsMap : {});
+                    setRoomDetails(typeof roomsMap === 'object' && roomsMap !== null ? roomsMap : {});
                     setSelectedRooms({});
+                } else {
+                    setRooms([]);
+                    setRoomDetails({});
                 }
                 setDirectOffers([]);
             } catch (err: unknown) {
+                if (cancelled) return;
                 console.error('Error fetching rooms:', err);
                 setError(t('hotelDetail.availability.loadFailed'));
             } finally {
-                setIsLoading(false);
+                if (!cancelled) setIsLoading(false);
             }
         };
 
         void fetchRooms();
-    }, [hotel.id, checkInDate, checkOutDate, adults, childrenCount, roomsCount, t, canReserve]);
+        return () => {
+            cancelled = true;
+        };
+    }, [hotel.id, checkInDate, checkOutDate, adults, childrenCount, roomsCount, t, canReserve, retryTick]);
 
     const filteredOffers = useMemo(() => {
         return directOffers.filter((o) => {
@@ -230,126 +301,303 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
 
     const travelerLabel = `${adults + childrenCount} traveler${adults + childrenCount === 1 ? '' : 's'}, ${roomsCount} room${roomsCount === 1 ? '' : 's'}`;
 
+    const RoomLightboxModal = (
+        <RoomPhotoLightbox
+            isOpen={Boolean(lightboxRoom)}
+            onClose={() => setLightboxRoom(null)}
+            roomName={lightboxRoom?.roomName || 'Room photos'}
+            subtitle={lightboxRoom?.subtitle}
+            images={lightboxRoom?.images || [placeholder]}
+            initialIndex={lightboxRoom?.initialIndex || 0}
+            placeholderImage={placeholder}
+            priceLabel={lightboxRoom?.priceLabel}
+            onReserve={lightboxRoom?.onReserve}
+        />
+    );
+
     const FiltersBar = (
-        <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                    Start date
-                </p>
-                <Popover
-                    trigger={
-                        <button
-                            type="button"
-                            className="h-10 w-full rounded-lg border border-input px-3 text-left text-sm font-semibold text-foreground hover:border-brand-primary/40"
-                        >
-                            {checkInDate ? formatAdminDate(checkInDate) : 'Select'}
-                        </button>
-                    }
-                    content={
-                        <div className="p-2">
-                            <Calendar
-                                selected={checkInDate ? parseDateLocal(checkInDate) : undefined}
-                                minDate={new Date()}
-                                onSelect={(d) => {
-                                    const next = formatDateLocal(d);
-                                    const co =
-                                        checkOutDate && checkOutDate > next
-                                            ? checkOutDate
-                                            : formatDateLocal(
-                                                  new Date(d.getTime() + 86400000),
-                                              );
-                                    onDateChange?.(next, co);
-                                }}
-                            />
+        <div>
+            {/* Mobile compact glowing edit trigger / collapsible editor */}
+            <div className="md:hidden">
+                {!mobileFiltersOpen ? (
+                    <button
+                        type="button"
+                        onClick={() => setMobileFiltersOpen(true)}
+                        className="group w-full text-left rounded-xl border border-teal-500/45 hover:border-teal-500 bg-card px-3 py-2 shadow-2xs transition-all flex items-center justify-between gap-2.5"
+                        aria-label="Edit room dates and guests"
+                    >
+                        <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center shrink-0">
+                                <CalendarIcon className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                            </span>
+                            <div className="min-w-0">
+                                <p className="text-xs font-bold text-foreground truncate">
+                                    {checkInDate && checkOutDate
+                                        ? `${formatAdminDate(checkInDate)} → ${formatAdminDate(checkOutDate)}`
+                                        : 'Select stay dates'}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground truncate">
+                                    {travelerLabel}
+                                    {bedFilter !== 'all' ? ` · ${bedFilter} bed${bedFilter === '2' ? 's' : ''}` : ''}
+                                </p>
+                            </div>
                         </div>
-                    }
-                />
-            </div>
-            <div className="space-y-1">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                    End date
-                </p>
-                <Popover
-                    trigger={
-                        <button
-                            type="button"
-                            className="h-10 w-full rounded-lg border border-input px-3 text-left text-sm font-semibold text-foreground hover:border-brand-primary/40"
-                        >
-                            {checkOutDate ? formatAdminDate(checkOutDate) : 'Select'}
-                        </button>
-                    }
-                    content={
-                        <div className="p-2">
-                            <Calendar
-                                selected={checkOutDate ? parseDateLocal(checkOutDate) : undefined}
-                                minDate={
-                                    checkInDate
-                                        ? parseDateLocal(checkInDate)
-                                        : new Date()
-                                }
-                                onSelect={(d) => {
-                                    if (!checkInDate) return;
-                                    onDateChange?.(checkInDate, formatDateLocal(d));
-                                }}
-                            />
+                        <span className="edit-glow-cue inline-flex items-center gap-1 rounded-full bg-teal-50 dark:bg-teal-950/80 border border-teal-400/60 px-2.5 py-1 text-[11px] font-bold text-teal-700 dark:text-teal-300 shrink-0 group-active:scale-95 transition-transform">
+                            <Pencil className="w-3 h-3 shrink-0" />
+                            <span>Edit</span>
+                        </span>
+                    </button>
+                ) : (
+                    <div className="edit-panel-glow animate-panel-reveal rounded-2xl border-2 border-teal-500/75 dark:border-teal-400/70 bg-card p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-teal-100 dark:border-teal-900/50">
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-teal-700 dark:text-teal-300">
+                                <span className="w-2 h-2 rounded-full bg-teal-500 shadow-[0_0_8px_rgba(13,148,136,0.8)]" />
+                                <Pencil className="w-3 h-3" />
+                                <span>Edit stay & rooms</span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setMobileFiltersOpen(false)}
+                                aria-label="Collapse room filters"
+                                className="p-1 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
                         </div>
-                    }
-                />
+
+                        <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                                <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Start date</p>
+                                <Popover
+                                    trigger={
+                                        <button
+                                            type="button"
+                                            className="h-9 w-full rounded-lg border border-input px-2.5 text-left text-xs font-semibold text-foreground hover:border-brand-primary/40 truncate"
+                                        >
+                                            {checkInDate ? formatAdminDate(checkInDate) : 'Select'}
+                                        </button>
+                                    }
+                                    content={
+                                        <div className="p-0.5 sm:p-2">
+                                            <Calendar
+                                                selected={checkInDate ? parseDateLocal(checkInDate) : undefined}
+                                                minDate={new Date()}
+                                                onSelect={(d) => {
+                                                    const next = formatDateLocal(d);
+                                                    const co =
+                                                        checkOutDate && checkOutDate > next
+                                                            ? checkOutDate
+                                                            : formatDateLocal(new Date(d.getTime() + 86400000));
+                                                    onDateChange?.(next, co);
+                                                }}
+                                            />
+                                        </div>
+                                    }
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">End date</p>
+                                <Popover
+                                    trigger={
+                                        <button
+                                            type="button"
+                                            className="h-9 w-full rounded-lg border border-input px-2.5 text-left text-xs font-semibold text-foreground hover:border-brand-primary/40 truncate"
+                                        >
+                                            {checkOutDate ? formatAdminDate(checkOutDate) : 'Select'}
+                                        </button>
+                                    }
+                                    content={
+                                        <div className="p-0.5 sm:p-2">
+                                            <Calendar
+                                                selected={checkOutDate ? parseDateLocal(checkOutDate) : undefined}
+                                                minDate={checkInDate ? parseDateLocal(checkInDate) : new Date()}
+                                                onSelect={(d) => {
+                                                    if (!checkInDate) return;
+                                                    onDateChange?.(checkInDate, formatDateLocal(d));
+                                                }}
+                                            />
+                                        </div>
+                                    }
+                                />
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                                <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Travelers</p>
+                                <Select
+                                    value={`${adults}-${childrenCount}-${roomsCount}`}
+                                    onValueChange={(v) => {
+                                        const [a, c, r] = v.split('-').map(Number);
+                                        onGuestsChange?.(a || 1, c || 0, r || 1);
+                                    }}
+                                >
+                                    <SelectTrigger className="h-9 text-xs rounded-lg">
+                                        <SelectValue placeholder={travelerLabel} />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="1-0-1">1 traveler, 1 room</SelectItem>
+                                        <SelectItem value="2-0-1">2 travelers, 1 room</SelectItem>
+                                        <SelectItem value="2-1-1">2 adults + 1 child</SelectItem>
+                                        <SelectItem value="2-0-2">2 travelers, 2 rooms</SelectItem>
+                                        <SelectItem value="3-0-1">3 travelers, 1 room</SelectItem>
+                                        <SelectItem value="4-0-2">4 travelers, 2 rooms</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="space-y-1">
+                                <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Beds</p>
+                                <Select
+                                    value={bedFilter}
+                                    onValueChange={(v) => setBedFilter(v as 'all' | '1' | '2')}
+                                >
+                                    <SelectTrigger className="h-9 text-xs rounded-lg">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">All rooms</SelectItem>
+                                        <SelectItem value="1">1 bed</SelectItem>
+                                        <SelectItem value="2">2 beds</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+
+                        <div className="flex justify-end pt-0.5">
+                            <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => setMobileFiltersOpen(false)}
+                                className="h-8 px-4 rounded-xl text-xs font-bold bg-brand-primary hover:bg-teal-700 text-white"
+                            >
+                                Done
+                            </Button>
+                        </div>
+                    </div>
+                )}
             </div>
-            <div className="space-y-1">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                    Travelers
-                </p>
-                <Select
-                    value={`${adults}-${childrenCount}-${roomsCount}`}
-                    onValueChange={(v) => {
-                        const [a, c, r] = v.split('-').map(Number);
-                        onGuestsChange?.(a || 1, c || 0, r || 1);
-                    }}
-                >
-                    <SelectTrigger className="h-10 text-sm rounded-lg">
-                        <SelectValue placeholder={travelerLabel} />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="1-0-1">1 traveler, 1 room</SelectItem>
-                        <SelectItem value="2-0-1">2 travelers, 1 room</SelectItem>
-                        <SelectItem value="2-1-1">2 adults + 1 child</SelectItem>
-                        <SelectItem value="2-0-2">2 travelers, 2 rooms</SelectItem>
-                        <SelectItem value="3-0-1">3 travelers, 1 room</SelectItem>
-                        <SelectItem value="4-0-2">4 travelers, 2 rooms</SelectItem>
-                    </SelectContent>
-                </Select>
-            </div>
-            <div className="space-y-1">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                    Beds
-                </p>
-                <Select
-                    value={bedFilter}
-                    onValueChange={(v) => setBedFilter(v as 'all' | '1' | '2')}
-                >
-                    <SelectTrigger className="h-10 text-sm rounded-lg">
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">All rooms</SelectItem>
-                        <SelectItem value="1">1 bed</SelectItem>
-                        <SelectItem value="2">2 beds</SelectItem>
-                    </SelectContent>
-                </Select>
+
+            {/* Desktop stay filter bar */}
+            <div className="hidden md:grid rounded-2xl border border-border bg-card p-4 gap-3 grid-cols-2 lg:grid-cols-4">
+                <div className="space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                        Start date
+                    </p>
+                    <Popover
+                        trigger={
+                            <button
+                                type="button"
+                                className="h-10 w-full rounded-lg border border-input px-3 text-left text-sm font-semibold text-foreground hover:border-brand-primary/40"
+                            >
+                                {checkInDate ? formatAdminDate(checkInDate) : 'Select'}
+                            </button>
+                        }
+                        content={
+                            <div className="p-2">
+                                <Calendar
+                                    selected={checkInDate ? parseDateLocal(checkInDate) : undefined}
+                                    minDate={new Date()}
+                                    onSelect={(d) => {
+                                        const next = formatDateLocal(d);
+                                        const co =
+                                            checkOutDate && checkOutDate > next
+                                                ? checkOutDate
+                                                : formatDateLocal(
+                                                    new Date(d.getTime() + 86400000),
+                                                );
+                                        onDateChange?.(next, co);
+                                    }}
+                                />
+                            </div>
+                        }
+                    />
+                </div>
+                <div className="space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                        End date
+                    </p>
+                    <Popover
+                        trigger={
+                            <button
+                                type="button"
+                                className="h-10 w-full rounded-lg border border-input px-3 text-left text-sm font-semibold text-foreground hover:border-brand-primary/40"
+                            >
+                                {checkOutDate ? formatAdminDate(checkOutDate) : 'Select'}
+                            </button>
+                        }
+                        content={
+                            <div className="p-2">
+                                <Calendar
+                                    selected={checkOutDate ? parseDateLocal(checkOutDate) : undefined}
+                                    minDate={
+                                        checkInDate
+                                            ? parseDateLocal(checkInDate)
+                                            : new Date()
+                                    }
+                                    onSelect={(d) => {
+                                        if (!checkInDate) return;
+                                        onDateChange?.(checkInDate, formatDateLocal(d));
+                                    }}
+                                />
+                            </div>
+                        }
+                    />
+                </div>
+                <div className="space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                        Travelers
+                    </p>
+                    <Select
+                        value={`${adults}-${childrenCount}-${roomsCount}`}
+                        onValueChange={(v) => {
+                            const [a, c, r] = v.split('-').map(Number);
+                            onGuestsChange?.(a || 1, c || 0, r || 1);
+                        }}
+                    >
+                        <SelectTrigger className="h-10 text-sm rounded-lg">
+                            <SelectValue placeholder={travelerLabel} />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="1-0-1">1 traveler, 1 room</SelectItem>
+                            <SelectItem value="2-0-1">2 travelers, 1 room</SelectItem>
+                            <SelectItem value="2-1-1">2 adults + 1 child</SelectItem>
+                            <SelectItem value="2-0-2">2 travelers, 2 rooms</SelectItem>
+                            <SelectItem value="3-0-1">3 travelers, 1 room</SelectItem>
+                            <SelectItem value="4-0-2">4 travelers, 2 rooms</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
+                <div className="space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                        Beds
+                    </p>
+                    <Select
+                        value={bedFilter}
+                        onValueChange={(v) => setBedFilter(v as 'all' | '1' | '2')}
+                    >
+                        <SelectTrigger className="h-10 text-sm rounded-lg">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="all">All rooms</SelectItem>
+                            <SelectItem value="1">1 bed</SelectItem>
+                            <SelectItem value="2">2 beds</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
             </div>
         </div>
     );
 
     if (canReserve) {
         return (
-            <div id="rooms" className="space-y-5 scroll-mt-28">
-                <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
+            <div id="rooms" className="space-y-3.5 sm:space-y-5 scroll-mt-28">
+                <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-1.5">
                     <div>
-                        <h2 className="text-2xl font-bold text-foreground tracking-tight">
+                        <h2 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
                             Available rooms
                         </h2>
-                        <p className="text-sm text-muted-foreground mt-1">
+                        <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                             {isLoading
                                 ? 'Checking live rates…'
                                 : `Showing ${filteredOffers.length} of ${directOffers.length} rooms`}
@@ -375,7 +623,7 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                         <Button
                             variant="outline"
                             className="mt-4 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
-                            onClick={() => window.location.reload()}
+                            onClick={() => setRetryTick((c) => c + 1)}
                         >
                             {t('common.tryAgain')}
                         </Button>
@@ -386,7 +634,7 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                         filters or ask the hotel to open rates.
                     </div>
                 ) : (
-                    <div className="space-y-4">
+                    <div className="space-y-3 sm:space-y-4">
                         {filteredOffers.map((offer) => {
                             const key = `${offer.room_type_id}:${offer.rate_plan_id}`;
                             const maxQty = Math.min(Math.max(1, offer.rooms_available), 10);
@@ -405,86 +653,217 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                                     ? Math.round(total * (1 - promo.percent / 100) * 100) / 100
                                     : total;
                             const refundable = Boolean(offer.cancellation_policy?.refundable);
-                            const photo =
-                                resolveStrapiFileUrl(offer.photos?.[0] || '') ||
-                                placeholder;
+                            const resolvedPhotos = resolveRoomPhotosList(offer.photos);
+                            const roomPhotos = resolvedPhotos.length > 0 ? resolvedPhotos : [placeholder];
+                            const hasRealPhotos = resolvedPhotos.length > 0;
+                            const photo = roomPhotos[0] || placeholder;
+                            const openRoomGallery = (startIdx = 0) =>
+                                setLightboxRoom({
+                                    roomName: offer.room_name,
+                                    subtitle: [offer.rate_plan_name, offer.bed_configuration, `Sleeps ${offer.max_occupancy}`]
+                                        .filter(Boolean)
+                                        .join(' · '),
+                                    images: roomPhotos,
+                                    initialIndex: startIdx,
+                                    priceLabel: formatCurrency(
+                                        promo.percent > 0 ? discountedTotal : total,
+                                        offer.currency,
+                                    ),
+                                    onReserve: () =>
+                                        onBook?.({
+                                            price: total,
+                                            currency: offer.currency || 'ETB',
+                                            serviceName: `${offer.room_name} · ${offer.rate_plan_name}`,
+                                            roomQuantity: qty,
+                                            roomTypeId: offer.room_type_id,
+                                            ratePlanId: offer.rate_plan_id,
+                                        }),
+                                });
                             const adultsCap = offer.max_adults ?? offer.max_occupancy;
                             const childrenCap = offer.max_children ?? 0;
+                            const capDetail = adultsCap
+                                ? ` (${adultsCap} ${adultsCap === 1 ? 'adult' : 'adults'}${childrenCap
+                                    ? `, ${childrenCap} ${childrenCap === 1 ? 'child' : 'children'}`
+                                    : ''
+                                })`
+                                : '';
                             return (
                                 <article
                                     key={key}
                                     className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm"
                                 >
                                     <div className="flex flex-col md:flex-row">
-                                        <div className="md:w-56 lg:w-64 shrink-0 h-44 md:h-auto relative bg-muted">
+                                        <button
+                                            type="button"
+                                            onClick={() => openRoomGallery(0)}
+                                            aria-label={`View ${offer.room_name} photo gallery (${roomPhotos.length})`}
+                                            className="md:w-52 lg:w-60 shrink-0 h-36 sm:h-40 md:h-auto relative bg-muted overflow-hidden group cursor-pointer text-left block"
+                                        >
                                             {/* eslint-disable-next-line @next/next/no-img-element */}
                                             <img
                                                 src={photo}
                                                 alt={offer.room_name}
-                                                className="absolute inset-0 w-full h-full object-cover"
+                                                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                                                 onError={(e) => {
                                                     e.currentTarget.src = placeholder;
                                                 }}
                                             />
-                                        </div>
-                                        <div className="flex-1 p-4 sm:p-5 flex flex-col sm:flex-row gap-4">
-                                            <div className="flex-1 min-w-0 space-y-2">
-                                                <h3 className="text-lg font-extrabold text-foreground">
-                                                    {offer.room_name}
-                                                </h3>
-                                                <p className="text-sm font-medium text-brand-primary">
-                                                    {offer.rate_plan_name}
-                                                </p>
+                                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/60 to-transparent" />
+
+                                            <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-2 pointer-events-none">
+                                                <span className="rounded-full bg-black/65 backdrop-blur-sm text-white px-2 py-0.5 text-[10px] font-bold">
+                                                    {offer.rooms_available} left
+                                                </span>
+                                                {promo.percent > 0 ? (
+                                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 text-white px-2 py-0.5 text-[10px] font-bold shadow-xs ml-auto">
+                                                        <Sparkles className="w-3 h-3" />
+                                                        -{promo.percent}% {promo.applied?.name || 'Deal'}
+                                                    </span>
+                                                ) : null}
+                                            </div>
+
+                                            {hasRealPhotos ? (
+                                                <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 pointer-events-none">
+                                                    {roomPhotos.length > 1 ? (
+                                                        <span className="inline-flex items-center gap-1">
+                                                            {roomPhotos.slice(0, 4).map((_, dotIdx) => (
+                                                                <span
+                                                                    key={dotIdx}
+                                                                    className={`h-1.5 rounded-full ${dotIdx === 0 ? 'w-3 bg-white' : 'w-1.5 bg-white/60'
+                                                                        }`}
+                                                                />
+                                                            ))}
+                                                        </span>
+                                                    ) : (
+                                                        <span />
+                                                    )}
+                                                    <span className="inline-flex items-center gap-1 rounded-full bg-black/65 group-hover:bg-brand-primary text-white px-2 py-0.5 text-[10px] font-semibold backdrop-blur-xs border border-white/20 transition-colors">
+                                                        <Images className="w-3 h-3 shrink-0" />
+                                                        <span>
+                                                            {roomPhotos.length > 1 ? `${roomPhotos.length} photos · Gallery` : 'View'}
+                                                        </span>
+                                                    </span>
+                                                </div>
+                                            ) : null}
+                                        </button>
+                                        <div className="flex-1 p-3 sm:p-4 lg:p-5 flex flex-col sm:flex-row gap-3 sm:gap-4 min-w-0">
+                                            <div className="flex-1 min-w-0 space-y-1.5">
+                                                <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                                                    <h3 className="text-base sm:text-lg font-extrabold text-foreground capitalize truncate">
+                                                        {offer.room_name}
+                                                    </h3>
+                                                    <span className="text-xs font-semibold text-brand-primary shrink-0">
+                                                        {offer.rate_plan_name}
+                                                    </span>
+                                                </div>
                                                 {offer.description ? (
-                                                    <p className="text-sm text-muted-foreground line-clamp-2">
+                                                    <p className="text-xs sm:text-sm text-muted-foreground line-clamp-2 leading-snug">
                                                         {offer.description}
                                                     </p>
                                                 ) : null}
-                                                <div className="flex flex-wrap gap-2 text-xs">
-                                                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 font-semibold text-slate-700 dark:text-slate-200">
-                                                        <Users className="w-3.5 h-3.5" />
+                                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] pt-0.5">
+                                                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-semibold text-slate-700 dark:text-slate-200">
+                                                        <Users className="w-3 h-3 shrink-0" />
                                                         Sleeps {offer.max_occupancy}
-                                                        {adultsCap
-                                                            ? ` (${adultsCap} adults${
-                                                                  childrenCap
-                                                                      ? `, ${childrenCap} children`
-                                                                      : ''
-                                                              })`
-                                                            : ''}
+                                                        <span className="hidden sm:inline">{capDetail}</span>
                                                     </span>
                                                     {offer.bed_configuration ? (
-                                                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 font-semibold">
-                                                            <BedDouble className="w-3.5 h-3.5" />
+                                                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-semibold">
+                                                            <BedDouble className="w-3 h-3 shrink-0" />
                                                             {offer.bed_configuration}
                                                         </span>
                                                     ) : null}
-                                                    <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 font-semibold">
-                                                        {offer.rooms_available} left
-                                                    </span>
                                                     {refundable ? (
-                                                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-800 px-2.5 py-1 font-semibold">
-                                                            <Check className="w-3.5 h-3.5" />
-                                                            Fully refundable
+                                                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 font-semibold">
+                                                            <Check className="w-3 h-3 shrink-0" />
+                                                            Refundable
                                                         </span>
                                                     ) : (
-                                                        <span className="inline-flex items-center gap-1 rounded-full bg-red-50 text-red-700 px-2.5 py-1 font-semibold">
-                                                            <Ban className="w-3.5 h-3.5" />
+                                                        <span className="inline-flex items-center gap-1 rounded-full bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 px-2 py-0.5 font-semibold">
+                                                            <Ban className="w-3 h-3 shrink-0" />
                                                             Non-refundable
                                                         </span>
                                                     )}
-                                                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-900 px-2.5 py-1 font-semibold">
-                                                        <CreditCard className="w-3.5 h-3.5" />
+                                                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 px-2 py-0.5 font-semibold">
+                                                        <CreditCard className="w-3 h-3 shrink-0" />
                                                         {paymentLabel(offer.payment_timings)}
                                                     </span>
-                                                    {promo.percent > 0 ? (
-                                                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 font-bold">
-                                                            <Sparkles className="w-3.5 h-3.5" />
-                                                            {promo.applied?.name || 'Deal'} ({promo.percent}% off)
-                                                        </span>
-                                                    ) : null}
                                                 </div>
                                             </div>
-                                            <div className="sm:w-48 shrink-0 flex flex-col items-stretch sm:items-end gap-2 border-t sm:border-t-0 sm:border-l border-border pt-3 sm:pt-0 sm:pl-4">
+
+                                            {/* Mobile horizontal footer: price left + compact qty & bounded Reserve right */}
+                                            <div className="sm:hidden pt-2.5 mt-1 border-t border-border flex items-end justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <div className="flex items-baseline gap-1.5 flex-wrap">
+                                                        {promo.percent > 0 ? (
+                                                            <>
+                                                                <span className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                                                    {formatCurrency(discountedTotal, offer.currency)}
+                                                                </span>
+                                                                <span className="text-[11px] line-through text-muted-foreground tabular-nums">
+                                                                    {formatCurrency(total, offer.currency)}
+                                                                </span>
+                                                            </>
+                                                        ) : (
+                                                            <span className="text-base font-extrabold text-foreground tabular-nums">
+                                                                {formatCurrency(total, offer.currency)}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="text-[10px] text-muted-foreground truncate">
+                                                        {qty > 1
+                                                            ? `${formatCurrency(promo.percent > 0 ? discountedTotal / qty : offer.total_price, offer.currency)} × ${qty} rooms`
+                                                            : 'Hotel rate for stay'}
+                                                    </div>
+                                                </div>
+                                                <div className="flex items-center gap-1.5 shrink-0">
+                                                    <Select
+                                                        value={String(qty)}
+                                                        onValueChange={(v) => {
+                                                            const n = Math.max(
+                                                                1,
+                                                                Math.min(maxQty, Number(v) || 1),
+                                                            );
+                                                            setSelectedRooms((prev) => ({
+                                                                ...prev,
+                                                                [key]: n,
+                                                            }));
+                                                        }}
+                                                    >
+                                                        <SelectTrigger className="h-9 w-[88px] text-xs rounded-xl">
+                                                            <SelectValue />
+                                                        </SelectTrigger>
+                                                        <SelectContent>
+                                                            {Array.from(
+                                                                { length: maxQty },
+                                                                (_, i) => i + 1,
+                                                            ).map((n) => (
+                                                                <SelectItem key={n} value={String(n)}>
+                                                                    {n} room{n > 1 ? 's' : ''}
+                                                                </SelectItem>
+                                                            ))}
+                                                        </SelectContent>
+                                                    </Select>
+                                                    <Button
+                                                        onClick={() =>
+                                                            onBook?.({
+                                                                price: total,
+                                                                currency: offer.currency || 'ETB',
+                                                                serviceName: `${offer.room_name} · ${offer.rate_plan_name}`,
+                                                                roomQuantity: qty,
+                                                                roomTypeId: offer.room_type_id,
+                                                                ratePlanId: offer.rate_plan_id,
+                                                            })
+                                                        }
+                                                        className="h-9 px-4 w-auto min-w-[84px] bg-brand-primary hover:bg-brand-primary/90 text-white text-xs font-bold rounded-xl shrink-0"
+                                                    >
+                                                        Reserve
+                                                    </Button>
+                                                </div>
+                                            </div>
+
+                                            {/* Desktop right price/action rail */}
+                                            <div className="hidden sm:flex sm:w-44 lg:w-48 shrink-0 flex-col items-end justify-between gap-2 border-l border-border pl-4">
                                                 <Select
                                                     value={String(qty)}
                                                     onValueChange={(v) => {
@@ -498,7 +877,7 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                                                         }));
                                                     }}
                                                 >
-                                                    <SelectTrigger className="h-10 text-sm w-full sm:w-[110px]">
+                                                    <SelectTrigger className="h-9 text-sm w-[108px] rounded-xl">
                                                         <SelectValue />
                                                     </SelectTrigger>
                                                     <SelectContent>
@@ -544,7 +923,7 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                                                             ratePlanId: offer.rate_plan_id,
                                                         })
                                                     }
-                                                    className="h-11 w-full bg-brand-primary hover:bg-brand-primary/90 text-white font-bold rounded-xl"
+                                                    className="h-9.5 w-full bg-brand-primary hover:bg-brand-primary/90 text-white text-sm font-bold rounded-xl"
                                                 >
                                                     Reserve
                                                 </Button>
@@ -556,6 +935,7 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                         })}
                     </div>
                 )}
+                {RoomLightboxModal}
             </div>
         );
     }
@@ -568,7 +948,7 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                 </h2>
                 {FiltersBar}
                 <div className="flex flex-col items-center justify-center py-16 space-y-3">
-                <Loader2 className="w-8 h-8 text-brand-primary animate-spin" />
+                    <Loader2 className="w-8 h-8 text-brand-primary animate-spin" />
                     <p className="text-muted-foreground font-medium text-sm">
                         {t('hotelDetail.availability.checking')}
                     </p>
@@ -584,15 +964,15 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                     {t('hotelDetail.availability.title')}
                 </h2>
                 {FiltersBar}
-            <div className="bg-red-50 dark:bg-red-950/30 border border-red-100 dark:border-red-900/50 rounded-xl p-8 text-center">
-                <p className="text-red-600 dark:text-red-400 font-medium">{error}</p>
-                <Button
-                    variant="outline"
-                    className="mt-4 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
-                    onClick={() => window.location.reload()}
-                >
-                    {t('common.tryAgain')}
-                </Button>
+                <div className="bg-red-50 dark:bg-red-950/30 border border-red-100 dark:border-red-900/50 rounded-xl p-8 text-center">
+                    <p className="text-red-600 dark:text-red-400 font-medium">{error}</p>
+                    <Button
+                        variant="outline"
+                        className="mt-4 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
+                        onClick={() => setRetryTick((c) => c + 1)}
+                    >
+                        {t('common.tryAgain')}
+                    </Button>
                 </div>
             </div>
         );
@@ -611,7 +991,7 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                 {etbPerUsd > 0 ? (
                     <span>
                         {' '}
-                        FX reference {etbPerUsd.toFixed(2)} ETB/USD (CBE).
+                        FX reference {etbPerUsd.toFixed(2)} ETB/USD.
                     </span>
                 ) : null}
                 <Info className="w-3 h-3 inline ml-1" />
@@ -649,38 +1029,70 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                         const rateLabel = (block as any).rate_label;
                         const mealplan =
                             (block as any).mealplan || (block as any).detail_mealplan;
+                        const partnerPhotos = extractPartnerRoomPhotos(details, block);
                         return (
                             <div
                                 key={block.block_id || index}
-                                className="bg-card border border-border rounded-2xl p-4 shadow-sm"
+                                className="bg-card border border-border rounded-2xl p-3 sm:p-4 shadow-sm"
                             >
-                                <div className="font-bold text-brand-primary">{roomName}</div>
+                                <div className="flex items-start gap-3">
+                                    {partnerPhotos.length > 0 ? (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setLightboxRoom({
+                                                    roomName,
+                                                    subtitle: [rateLabel, mealplan].filter(Boolean).join(' · ') || undefined,
+                                                    images: partnerPhotos,
+                                                    initialIndex: 0,
+                                                })
+                                            }
+                                            aria-label={`View ${roomName} photos (${partnerPhotos.length})`}
+                                            className="relative w-20 h-16 shrink-0 rounded-xl overflow-hidden bg-muted border border-border"
+                                        >
+                                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                                            <img
+                                                src={partnerPhotos[0]}
+                                                alt={roomName}
+                                                className="w-full h-full object-cover"
+                                                onError={(e) => {
+                                                    e.currentTarget.src = placeholder;
+                                                }}
+                                            />
+                                            {partnerPhotos.length > 1 ? (
+                                                <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 text-white px-1.5 py-0.5 text-[9px] font-bold">
+                                                    <Images className="w-2.5 h-2.5" />
+                                                    {partnerPhotos.length}
+                                                </span>
+                                            ) : null}
+                                        </button>
+                                    ) : null}
+                                    <div className="min-w-0 flex-1">
+                                        <div className="font-bold text-sm sm:text-base text-brand-primary">{roomName}</div>
                                         {(rateLabel || mealplan) && (
-                                    <div className="mt-1 text-[11px] text-muted-foreground flex flex-wrap gap-2">
-                                        {rateLabel && <span>{rateLabel}</span>}
-                                        {mealplan && (
-                                            <span className="flex items-center gap-1">
-                                                <UtensilsCrossed className="w-3 h-3" />
-                                                {mealplan}
-                                            </span>
+                                            <div className="mt-1 text-[11px] text-muted-foreground flex flex-wrap gap-2">
+                                                {rateLabel && <span>{rateLabel}</span>}
+                                                {mealplan && (
+                                                    <span className="flex items-center gap-1">
+                                                        <UtensilsCrossed className="w-3 h-3" />
+                                                        {mealplan}
+                                                    </span>
+                                                )}
+                                            </div>
                                         )}
-                                        </div>
-                                    )}
-                                <div className="mt-3 text-lg font-bold">
-                                    {formatHotelPrice(
-                                        totalPrice,
-                                        (hotel as any)?.currency ||
-                                            (hotel as any)?.default_currency ||
-                                            (canReserve ? 'ETB' : 'USD'),
-                                        etbPerUsd,
-                                    )}
+                                    </div>
                                 </div>
-                                <Button
-                                    disabled
-                                    className="w-full mt-3 h-11 opacity-60 cursor-not-allowed"
-                                >
-                                    Check availability
+                                <div className="mt-2.5 pt-2.5 border-t border-border flex items-center justify-between gap-2">
+                                    <div className="text-base sm:text-lg font-bold tabular-nums">
+                                        {formatHotelPrice(totalPrice, 'USD', etbPerUsd)}
+                                    </div>
+                                    <Button
+                                        disabled
+                                        className="h-9 px-3.5 w-auto rounded-xl text-xs opacity-60 cursor-not-allowed shrink-0"
+                                    >
+                                        Check availability
                                     </Button>
+                                </div>
                             </div>
                         );
                     })
@@ -721,30 +1133,59 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                                     block.price_breakdown?.all_inclusive_price ??
                                     block.min_price?.price ??
                                     (typeof block.product_price_breakdown?.gross_amount ===
-                                    'object'
+                                        'object'
                                         ? block.product_price_breakdown?.gross_amount?.value
                                         : block.product_price_breakdown?.gross_amount);
+                                const partnerPhotos = extractPartnerRoomPhotos(details, block);
                                 return (
                                     <tr key={block.block_id || index}>
                                         <td className="px-6 py-6 align-top">
-                                            <div className="font-bold text-brand-primary">
-                                                {roomName}
+                                            <div className="flex items-start gap-3">
+                                                {partnerPhotos.length > 0 ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setLightboxRoom({
+                                                                roomName,
+                                                                images: partnerPhotos,
+                                                                initialIndex: 0,
+                                                            })
+                                                        }
+                                                        aria-label={`View ${roomName} photos (${partnerPhotos.length})`}
+                                                        className="relative w-20 h-14 shrink-0 rounded-lg overflow-hidden bg-muted border border-border hover:opacity-90 transition"
+                                                    >
+                                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                        <img
+                                                            src={partnerPhotos[0]}
+                                                            alt={roomName}
+                                                            className="w-full h-full object-cover"
+                                                            onError={(e) => {
+                                                                e.currentTarget.src = placeholder;
+                                                            }}
+                                                        />
+                                                        {partnerPhotos.length > 1 ? (
+                                                            <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 text-white px-1.5 py-0.5 text-[9px] font-bold">
+                                                                <Images className="w-2.5 h-2.5" />
+                                                                {partnerPhotos.length}
+                                                            </span>
+                                                        ) : null}
+                                                    </button>
+                                                ) : null}
+                                                <div className="min-w-0">
+                                                    <div className="font-bold text-brand-primary">
+                                                        {roomName}
+                                                    </div>
+                                                    {(block as any).bundle_extras?.highlighted_text && (
+                                                        <div className="mt-1 flex items-center gap-1 text-[11px] text-green-700">
+                                                            <Sparkles className="w-3 h-3" />
+                                                            {(block as any).bundle_extras.highlighted_text}
+                                                        </div>
+                                                    )}
                                                 </div>
-                                            {(block as any).bundle_extras?.highlighted_text && (
-                                                <div className="mt-1 flex items-center gap-1 text-[11px] text-green-700">
-                                                    <Sparkles className="w-3 h-3" />
-                                                    {(block as any).bundle_extras.highlighted_text}
-                                                </div>
-                                            )}
+                                            </div>
                                         </td>
                                         <td className="px-6 py-6 font-bold">
-                                            {formatHotelPrice(
-                                                Number(price) || 0,
-                                                (hotel as any)?.currency ||
-                                                    (hotel as any)?.default_currency ||
-                                                    (canReserve ? 'ETB' : 'USD'),
-                                                etbPerUsd,
-                                            )}
+                                            {formatHotelPrice(Number(price) || 0, 'USD', etbPerUsd)}
                                         </td>
                                         <td className="px-6 py-6">
                                             <Button
@@ -752,7 +1193,7 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                                                 className="w-full opacity-60 cursor-not-allowed"
                                             >
                                                 Check availability
-                                                </Button>
+                                            </Button>
                                         </td>
                                     </tr>
                                 );
@@ -761,6 +1202,7 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                     </tbody>
                 </table>
             </div>
+            {RoomLightboxModal}
         </div>
     );
 };

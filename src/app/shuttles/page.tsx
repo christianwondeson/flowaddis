@@ -13,8 +13,9 @@ import {
     Sparkles,
     Luggage,
     RotateCcw,
-    CheckCircle2,
-    ArrowRight,
+    Calendar as CalendarIcon,
+    Pencil,
+    X,
 } from 'lucide-react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -27,6 +28,7 @@ import { useTranslations } from '@/components/providers/locale-provider';
 import { BookingModal } from '@/components/booking/booking-modal';
 import { AdminLoader } from '@/components/ui/admin-loader';
 import { DateField } from '@/components/ui/date-field';
+import { formatAdminDate } from '@/lib/admin-date-format';
 import { formatDateLocal } from '@/lib/date-utils';
 import { ServicePageWrapper } from '@/components/layout/service-page-wrapper';
 import {
@@ -83,6 +85,7 @@ function ShuttlesPageContent() {
     );
     const [selected, setSelected] = useState<ShuttleProduct | null>(null);
     const [viewMode, setViewMode] = useState<ViewMode>('all');
+    const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
     useEffect(() => {
         const cityParam = searchParams.get('city') || searchParams.get('pickup');
@@ -136,9 +139,9 @@ function ShuttlesPageContent() {
                 clearFixedHeader={false}
             >
                 {/* 1. TOP TRUST BADGE STRIP WITH RIDE, FERES, YANGO & METER TAXI */}
-                <div className="mb-4 sm:mb-6 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 p-3.5 sm:p-5 shadow-xs">
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
-                        <div className="space-y-1">
+                <div className="mb-3 sm:mb-5 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 p-2.5 sm:p-5 shadow-xs">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4">
+                        <div className="space-y-0.5 sm:space-y-1">
                             <div className="flex items-center gap-2">
                                 <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-brand-primary/10 text-brand-primary text-xs font-bold shrink-0">
                                     ✓
@@ -147,28 +150,28 @@ function ShuttlesPageContent() {
                                     Addis Ababa Airport & City Ride Network
                                 </h2>
                             </div>
-                            <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300">
+                            <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 line-clamp-2 sm:line-clamp-none">
                                 Pre-book verified <strong>Hotel Shuttles</strong> or connect with Ethiopia’s top ride-hailing networks: <strong>RIDE (8294)</strong>, <strong>FERES (6090)</strong>, and <strong>Yango</strong>.
                             </p>
                         </div>
 
                         {/* Partner Logo Pills (Horizontally scrollable on small mobile screens) */}
-                        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 shrink-0">
+                        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 shrink-0">
                             <div className="transition-transform hover:scale-105 shrink-0" title="RIDE - Dial 8294">
-                                <RideLogo className="h-7 sm:h-8 w-auto drop-shadow-xs" />
+                                <RideLogo className="h-6 sm:h-8 w-auto drop-shadow-xs" />
                             </div>
                             <div className="transition-transform hover:scale-105 shrink-0" title="FERES - Dial 6090">
-                                <FeresLogo className="h-7 sm:h-8 w-auto drop-shadow-xs" />
+                                <FeresLogo className="h-6 sm:h-8 w-auto drop-shadow-xs" />
                             </div>
                             <div className="transition-transform hover:scale-105 shrink-0" title="Yango - Book via App">
-                                <YangoLogo className="h-6 sm:h-7 w-auto drop-shadow-xs" />
+                                <YangoLogo className="h-5 sm:h-7 w-auto drop-shadow-xs" />
                             </div>
                         </div>
                     </div>
                 </div>
 
                 {/* 2. REWORKED MOBILE-FRIENDLY SEGMENTED TABS */}
-                <div className="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-3">
+                <div className="mb-3 sm:mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5 sm:pb-3">
                     <div className="w-full sm:w-auto grid grid-cols-3 p-1 rounded-xl bg-slate-200/80 dark:bg-slate-800 text-xs font-semibold">
                         <button
                             type="button"
@@ -219,7 +222,131 @@ function ShuttlesPageContent() {
 
                 {/* 3. REWORKED SEARCH & FILTER CARD */}
                 {viewMode !== 'rides' && (
-                    <div className="mb-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 p-3.5 sm:p-5 shadow-xs space-y-3.5">
+                    <>
+                        {/* Mobile compact glowing edit trigger / collapsible editor */}
+                        <div className="sm:hidden mb-4">
+                            {!mobileFilterOpen ? (
+                                <button
+                                    type="button"
+                                    onClick={() => setMobileFilterOpen(true)}
+                                    className="group w-full text-left rounded-xl border border-teal-500/45 hover:border-teal-500 bg-white dark:bg-slate-900 px-3 py-2 shadow-2xs flex items-center justify-between gap-2.5"
+                                    aria-label="Edit shuttle filters"
+                                >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <span className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center shrink-0">
+                                            <CalendarIcon className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                                        </span>
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                                {city.trim() || 'All areas'} · {pickupDate ? formatAdminDate(pickupDate) : 'Pickup date'}
+                                            </p>
+                                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                                {minCapacity ? `≥ ${minCapacity} passengers` : 'Any group size'}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <span className="edit-glow-cue inline-flex items-center gap-1 rounded-full bg-teal-50 dark:bg-teal-950/80 border border-teal-400/60 px-2.5 py-1 text-[11px] font-bold text-teal-700 dark:text-teal-300 shrink-0 group-active:scale-95 transition-transform">
+                                        <Pencil className="w-3 h-3 shrink-0" />
+                                        <span>Edit</span>
+                                    </span>
+                                </button>
+                            ) : (
+                                <div className="edit-panel-glow animate-panel-reveal rounded-2xl border-2 border-teal-500/75 dark:border-teal-400/70 bg-white dark:bg-slate-900 p-3 space-y-2.5">
+                                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-teal-100 dark:border-teal-900/50">
+                                        <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-teal-700 dark:text-teal-300">
+                                            <span className="w-2 h-2 rounded-full bg-teal-500 shadow-[0_0_8px_rgba(13,148,136,0.8)]" />
+                                            <Pencil className="w-3 h-3" />
+                                            <span>Edit shuttle search</span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setMobileFilterOpen(false)}
+                                            aria-label="Close shuttle filters"
+                                            className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                        >
+                                            <X className="w-4 h-4" />
+                                        </button>
+                                    </div>
+
+                                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                                        {POPULAR_DESTINATIONS.map((d) => {
+                                            const active = city.toLowerCase() === d.value.toLowerCase();
+                                            return (
+                                                <button
+                                                    key={d.label}
+                                                    type="button"
+                                                    onClick={() => setCity(d.value)}
+                                                    className={cn(
+                                                        'px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors border shrink-0',
+                                                        active
+                                                            ? 'bg-brand-primary text-white border-brand-primary shadow-xs'
+                                                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300',
+                                                    )}
+                                                >
+                                                    {d.label}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <div className="space-y-1">
+                                            <label className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Pickup / Area</label>
+                                            <Input
+                                                placeholder="Bole, Kazanchis…"
+                                                value={city}
+                                                onChange={(e) => setCity(e.target.value)}
+                                                className="h-9 text-xs rounded-xl"
+                                            />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <label className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Passengers</label>
+                                            <Input
+                                                type="number"
+                                                min={1}
+                                                placeholder="Min pax"
+                                                value={minCapacity}
+                                                onChange={(e) => setMinCapacity(e.target.value)}
+                                                className="h-9 text-xs rounded-xl"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <DateField
+                                        label={t('shuttles.pickupDate')}
+                                        value={pickupDate}
+                                        onChange={setPickupDate}
+                                        minDate={new Date()}
+                                        placeholder={t('shuttles.selectDate')}
+                                    />
+
+                                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                                        {hasActiveFilters ? (
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={handleClearFilters}
+                                                className="h-8 text-xs text-brand-primary px-2"
+                                            >
+                                                <RotateCcw className="w-3 h-3 mr-1" />
+                                                {t('shuttles.clearFilters')}
+                                            </Button>
+                                        ) : <span />}
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            onClick={() => setMobileFilterOpen(false)}
+                                            className="h-8 px-4 rounded-xl text-xs font-bold bg-brand-primary hover:bg-teal-700 text-white"
+                                        >
+                                            Done
+                                        </Button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Desktop search & filter card */}
+                        <div className="hidden sm:block mb-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 shadow-xs space-y-3.5">
                         {/* Quick destination chips - Smooth horizontal scroll on mobile */}
                         <div className="space-y-1.5">
                             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
@@ -304,7 +431,8 @@ function ShuttlesPageContent() {
                                 </Button>
                             </div>
                         )}
-                    </div>
+                        </div>
+                    </>
                 )}
 
                 {/* 4. ON-DEMAND METER TAXI & RIDE PARTNERS */}
@@ -377,7 +505,7 @@ function ShuttlesPageContent() {
                                         className="overflow-hidden border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs hover:shadow-md transition-all flex flex-col group rounded-2xl"
                                     >
                                         {/* Image Box */}
-                                        <div className="relative aspect-[16/10] bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                        <div className="relative h-36 sm:h-auto sm:aspect-[16/10] bg-slate-100 dark:bg-slate-800 overflow-hidden">
                                             {s.image_url ? (
                                                 // eslint-disable-next-line @next/next/no-img-element
                                                 <img
@@ -391,24 +519,20 @@ function ShuttlesPageContent() {
                                                 </div>
                                             )}
 
-                                            {/* Vehicle class tag */}
-                                            <div className="absolute top-2.5 left-2.5">
-                                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-bold">
-                                                    <Bus className="w-3 h-3 text-brand-primary" />
-                                                    {s.vehicle_type || 'Fleet Shuttle'}
+                                            {/* Image corner badges row */}
+                                            <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none">
+                                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/65 backdrop-blur-md text-white text-[10px] font-bold truncate">
+                                                    <Bus className="w-3 h-3 text-brand-primary shrink-0" />
+                                                    <span className="truncate">{s.vehicle_type || 'Fleet Shuttle'}</span>
                                                 </span>
-                                            </div>
-
-                                            {/* Verified fleet tag */}
-                                            <div className="absolute top-2.5 right-2.5">
-                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] sm:text-[10px] font-bold">
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shrink-0">
                                                     Verified Fleet
                                                 </span>
                                             </div>
                                         </div>
 
                                         {/* Card Content */}
-                                        <div className="p-4 sm:p-5 flex flex-col flex-1 gap-2.5">
+                                        <div className="p-3 sm:p-4 lg:p-5 flex flex-col flex-1 gap-2">
                                             <div>
                                                 <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-brand-primary truncate">
                                                     {s.hotel_name}
@@ -462,13 +586,13 @@ function ShuttlesPageContent() {
                                                 ) : null}
                                             </div>
 
-                                            {/* Price & Book Button (Touch-friendly on mobile) */}
-                                            <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                                            {/* Price & Book Button */}
+                                            <div className="mt-auto pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-end justify-between gap-2">
                                                 <div className="min-w-0">
                                                     <p className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-500">
                                                         {t('shuttles.startingFrom')}
                                                     </p>
-                                                    <p className="text-lg sm:text-xl font-black text-brand-dark dark:text-slate-100 truncate">
+                                                    <p className="text-base sm:text-xl font-black text-brand-dark dark:text-slate-100 truncate tabular-nums">
                                                         {formatCurrency(s.price, s.currency)}
                                                     </p>
                                                     <p className="text-[9px] sm:text-[10px] text-slate-500 truncate">
@@ -477,7 +601,7 @@ function ShuttlesPageContent() {
                                                 </div>
                                                 <Button
                                                     type="button"
-                                                    className="rounded-xl font-bold min-h-[42px] px-4 bg-brand-primary hover:bg-teal-700 text-white shadow-xs shrink-0 active:scale-98"
+                                                    className="rounded-xl font-bold h-9 px-4 w-auto text-xs sm:text-sm bg-brand-primary hover:bg-teal-700 text-white shadow-xs shrink-0 active:scale-98"
                                                     onClick={() => setSelected(s)}
                                                 >
                                                     {t('shuttles.bookNow')}

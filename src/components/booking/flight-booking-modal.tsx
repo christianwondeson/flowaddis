@@ -3,29 +3,31 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { clsx } from 'clsx';
-import { X, ShoppingBag } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Receipt } from './receipt';
 import { PaymentForm } from './payment-form';
 import { motion, AnimatePresence } from 'framer-motion';
 import { formatCurrency } from '@/lib/currency';
+import { useEtbUsdRate } from '@/hooks/use-etb-usd-rate';
+import { usdToEtbDisplay } from '@/lib/etb-usd';
 import { useTripStore } from '@/store/trip-store';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { toast } from 'sonner';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { consumeMatchedFlightDraft } from '@/lib/booking-draft-storage';
 import type { PaymentSuccessResult } from '@/lib/payment-success';
 import {
     COUNTRY_PHONE_CONFIGS,
-    getCountryConfig,
     validateEmail,
     validatePhoneNumber,
     type CountryPhoneConfig,
 } from '@/lib/phone-validation';
+import { GuestPhoneField } from './guest-phone-field';
+import { parsePhoneToCountryAndNational } from '@/lib/guest-details-utils';
 import { CameraDocumentScanner } from './camera-document-scanner';
 import { acquireScannerIdToken } from '@/lib/scanner-auth';
 import {
@@ -75,6 +77,7 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
     const pathname = usePathname();
     const { addToTrip, checkoutTrip, currentTrip } = useTripStore();
     const { user } = useAuth();
+    const { etbPerUsd } = useEtbUsdRate();
     const [step, setStep] = useState<'form' | 'payment' | 'receipt'>('form');
     const [bookingData, setBookingData] = useState<any>(null);
 
@@ -84,6 +87,7 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
         formState: { errors },
         reset,
         setValue,
+        getValues,
         setError,
     } = useForm<FlightBookingFormData>({
         resolver: zodResolver(flightBookingSchema),
@@ -96,10 +100,6 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
 
     // Country and national number UI state
     const [countryCode, setCountryCode] = useState<string>('ET');
-    const selectedCountry: CountryPhoneConfig = useMemo(
-        () => getCountryConfig(countryCode),
-        [countryCode],
-    );
     const [nationalNumber, setNationalNumber] = useState<string>('');
     const [scannedIdentity, setScannedIdentity] =
         useState<IdentityScanMetadataSnapshot | null>(null);
@@ -120,37 +120,34 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
         if (!isOpen) return;
         const draft = consumeMatchedFlightDraft(pathname);
         if (!draft) return;
-        reset({ name: '', email: '', phone: '' });
-        setCountryCode('ET');
-        setNationalNumber('');
-        toast.success('Please enter your contact details to continue.');
+        queueMicrotask(() => {
+            reset({ name: '', email: '', phone: '' });
+            setCountryCode('ET');
+            setNationalNumber('');
+            toast.success('Please enter your contact details to continue.');
+        });
     }, [isOpen, pathname, reset]);
 
     useEffect(() => {
-        if (!isOpen || !user?.email) return;
-        setValue('email', user.email, { shouldValidate: true });
-    }, [isOpen, user?.email, setValue]);
+        if (!isOpen || !user) return;
+        queueMicrotask(() => {
+            if (user.email) {
+                setValue('email', user.email, { shouldValidate: true });
+            }
+            if (user.name?.trim()) {
+                setValue('name', user.name.trim(), { shouldValidate: true });
+            }
+            if (user.phone?.trim() && !nationalNumber.trim()) {
+                const parsed = parsePhoneToCountryAndNational(user.phone, 'ET');
+                setCountryCode(parsed.countryCode);
+                setNationalNumber(parsed.nationalNumber);
+                if (parsed.e164) setValue('phone', parsed.e164, { shouldValidate: true });
+            }
+        });
+    }, [isOpen, user, setValue, nationalNumber]);
 
     const resolveBookingEmail = (data: FlightBookingFormData) =>
         user?.email?.trim() ? user.email.trim() : data.email;
-
-    const handleAddToTrip = (data: FlightBookingFormData) => {
-        const email = resolveBookingEmail(data);
-        addToTrip({
-            type: 'flight',
-            price,
-            details: {
-                serviceName,
-                customerName: data.name,
-                email,
-                phone: data.phone,
-                flightDetails: flightData,
-            },
-        });
-        onClose();
-        reset();
-        toast.success('Added to Trip! You can continue booking other services.');
-    };
 
     const handleFormSubmit = (data: FlightBookingFormData) => {
         // Detailed country and carrier validation
@@ -237,8 +234,8 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
         <AnimatePresence>
             <div
                 className={clsx(
-                    "fixed inset-0 z-10000 flex items-center justify-center bg-brand-dark/60 backdrop-blur-md",
-                    step === 'receipt' ? "p-3 sm:p-4" : "p-4"
+                    "fixed inset-0 z-10000 flex items-end sm:items-center justify-center bg-brand-dark/60 backdrop-blur-md",
+                    step === 'receipt' ? "p-2 sm:p-4" : "p-0 sm:p-4"
                 )}
             >
                 <motion.div
@@ -248,12 +245,12 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
                     className={clsx(
                         "relative flex flex-col bg-white dark:bg-slate-900 shadow-2xl border border-transparent dark:border-slate-700 overflow-hidden z-10001",
                         step === 'receipt'
-                            ? "w-full max-w-lg max-h-[96vh] rounded-2xl sm:rounded-3xl"
-                            : "w-full max-w-md sm:max-w-lg md:max-w-xl max-h-[90vh] rounded-3xl"
+                            ? "w-full max-w-lg max-h-[96dvh] rounded-t-2xl sm:rounded-3xl"
+                            : "w-full sm:max-w-lg md:max-w-xl max-h-[min(92dvh,920px)] rounded-t-2xl sm:rounded-2xl"
                     )}
                 >
                     {step !== 'receipt' ? (
-                        <div className="flex justify-between items-center p-6 border-b border-gray-100 dark:border-slate-700">
+                        <div className="flex justify-between items-center px-4 py-3.5 sm:px-6 sm:py-4 border-b border-gray-100 dark:border-slate-700">
                             <h2 className="text-xl font-bold text-brand-dark dark:text-foreground">
                                 {step === 'form'
                                     ? 'Complete Your Flight Booking'
@@ -279,17 +276,24 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
 
                     <div className={clsx(
                         "min-h-0 flex-1 overflow-y-auto scrollbar-hide overscroll-contain",
-                        step === 'receipt' ? "p-3 sm:p-5" : "p-6"
+                        step === 'receipt' ? "p-3 sm:p-5" : "px-4 py-4 sm:px-6 sm:py-5"
                     )}>
                         {step === 'form' && (
-                            <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-5">
-                                <div className="bg-brand-gray p-5 rounded-2xl border border-gray-100">
-                                    <h3 className="font-bold text-brand-dark text-lg mb-1">{serviceName}</h3>
-                                    <p className="text-brand-primary font-extrabold text-2xl">
-                                        {formatCurrency(price, flightData?.price?.currency || 'USD')}
-                                    </p>
+                            <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-4">
+                                <div className="bg-brand-gray p-4 rounded-2xl border border-gray-100">
+                                    <h3 className="font-bold text-brand-dark text-base sm:text-lg mb-1">{serviceName}</h3>
+                                    <div className="flex flex-wrap items-baseline gap-2">
+                                        <p className="text-brand-primary font-extrabold text-xl sm:text-2xl">
+                                            {formatCurrency(price, flightData?.price?.currency || 'USD')}
+                                        </p>
+                                        {String(flightData?.price?.currency || 'USD').toUpperCase() === 'USD' && price > 0 && (
+                                            <span className="text-xs font-semibold text-slate-500">
+                                                (≈ {formatCurrency(usdToEtbDisplay(price, etbPerUsd), 'ETB')})
+                                            </span>
+                                        )}
+                                    </div>
                                     {flightData && (
-                                        <div className="mt-2 text-xs text-gray-500">
+                                        <div className="mt-1.5 text-xs text-gray-500">
                                             {flightData.departureTime} • {flightData.airline}
                                         </div>
                                     )}
@@ -300,7 +304,9 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
                                     triggerLabel="Scan Passport to Autofill Passenger Name"
                                     getAuthToken={() =>
                                         acquireScannerIdToken({
-                                            email: user?.email || undefined,
+                                            email: getValues('email') || user?.email || undefined,
+                                            phone: getValues('phone') || undefined,
+                                            name: getValues('name') || undefined,
                                         })
                                     }
                                     onIdentityScanned={(res) => {
@@ -321,6 +327,7 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
                                 <Input
                                     id="name"
                                     label="Passenger Full Name"
+                                    autoComplete="name"
                                     {...register('name')}
                                     error={errors.name?.message}
                                 />
@@ -328,6 +335,8 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
                                     id="email"
                                     label="Email Address"
                                     type="email"
+                                    inputMode="email"
+                                    autoComplete="email"
                                     readOnly={!!user?.email}
                                     title={user?.email ? 'Bookings use your signed-in account email' : undefined}
                                     className={user?.email ? 'bg-gray-50 text-gray-800 cursor-not-allowed' : undefined}
@@ -341,77 +350,20 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
                                     </p>
                                 )}
 
-                                <div>
-                                    <div className="flex items-center justify-between mb-1.5 ml-1">
-                                        <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider">Phone Number</label>
-                                        {countryCode === 'ET' && nationalNumber.trim() ? (() => {
-                                            const check = validatePhoneNumber(nationalNumber, 'ET');
-                                            return check.carrier ? (
-                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
-                                                    {check.carrier}
-                                                </span>
-                                            ) : null;
-                                        })() : null}
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                        <div className="col-span-1">
-                                            <Select value={countryCode} onValueChange={(v) => {
-                                                setCountryCode(v);
-                                                updatePhoneE164(COUNTRIES.find(c => c.code === v) || selectedCountry, nationalNumber);
-                                            }}>
-                                                <SelectTrigger className="w-full text-xs h-11">
-                                                    <span className="flex items-center gap-2">
-                                                        <span>{selectedCountry.flag}</span>
-                                                        <span className="font-bold">{selectedCountry.dial}</span>
-                                                    </span>
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {COUNTRIES.map(c => (
-                                                        <SelectItem key={c.code} value={c.code}>
-                                                            <span className="flex items-center gap-2 text-sm">
-                                                                <span>{c.flag}</span>
-                                                                <span className="w-6 inline-block font-medium">{c.dial}</span>
-                                                                <span className="text-gray-700">{c.name}</span>
-                                                            </span>
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                        <div className="col-span-1 sm:col-span-2">
-                                            <Input
-                                                id="phone"
-                                                label={undefined as any}
-                                                type="tel"
-                                                placeholder={selectedCountry.placeholder}
-                                                value={nationalNumber}
-                                                onChange={(e) => {
-                                                    const v = e.target.value;
-                                                    setNationalNumber(v);
-                                                    updatePhoneE164(selectedCountry, v);
-                                                }}
-                                                error={errors.phone?.message}
-                                            />
-                                        </div>
-                                    </div>
-                                    {countryCode === 'ET' && !errors.phone && (
-                                        <p className="text-[11px] text-gray-500 mt-1 ml-1">
-                                            Ethio telecom: <strong>9...</strong> · Safaricom: <strong>7...</strong> (9 digits)
-                                        </p>
-                                    )}
-                                </div>
+                                <GuestPhoneField
+                                    countryCode={countryCode}
+                                    nationalNumber={nationalNumber}
+                                    error={errors.phone?.message}
+                                    onChange={({ countryCode: nextCc, nationalNumber: nextNat, e164 }) => {
+                                        setCountryCode(nextCc);
+                                        setNationalNumber(nextNat);
+                                        setValue('phone', e164, { shouldValidate: true });
+                                    }}
+                                />
 
-                                <div className="flex flex-col sm:flex-row gap-3 pt-4">
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        onClick={handleSubmit(handleAddToTrip)}
-                                        className="w-full sm:flex-1"
-                                    >
-                                        <ShoppingBag className="w-4 h-4 mr-2" /> Add to Trip
-                                    </Button>
-                                    <Button type="submit" className="w-full sm:flex-1">
-                                        Book Now
+                                <div className="pt-2">
+                                    <Button type="submit" className="w-full h-11 font-bold text-sm sm:text-base rounded-xl">
+                                        Continue to Payment
                                     </Button>
                                 </div>
                             </form>

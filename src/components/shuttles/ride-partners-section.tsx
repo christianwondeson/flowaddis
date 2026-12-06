@@ -192,16 +192,16 @@ export function RidePartnersSection({
                         <Card
                             key={partner.id}
                             className={cn(
-                                'relative overflow-hidden rounded-2xl border transition-all duration-200 hover:shadow-md flex flex-col p-4 sm:p-5 bg-white dark:bg-slate-900',
+                                'relative overflow-hidden rounded-2xl border transition-all duration-200 hover:shadow-md flex flex-col p-3 sm:p-4 lg:p-5 bg-white dark:bg-slate-900',
                                 partner.accentColor,
                             )}
                         >
                             {/* Brand Header */}
-                            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-                                <div className="h-9 flex items-center">
-                                    {partner.id === 'ride' && <RideLogo className="h-8 sm:h-9 w-auto" />}
-                                    {partner.id === 'feres' && <FeresLogo className="h-8 sm:h-9 w-auto" />}
-                                    {partner.id === 'yango' && <YangoLogo className="h-7 sm:h-8 w-auto" />}
+                            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                                <div className="h-8 sm:h-9 flex items-center">
+                                    {partner.id === 'ride' && <RideLogo className="h-7 sm:h-9 w-auto" />}
+                                    {partner.id === 'feres' && <FeresLogo className="h-7 sm:h-9 w-auto" />}
+                                    {partner.id === 'yango' && <YangoLogo className="h-6 sm:h-8 w-auto" />}
                                 </div>
                                 <div className="text-right shrink-0">
                                     <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200/60">
@@ -212,7 +212,7 @@ export function RidePartnersSection({
                             </div>
 
                             {/* Tagline & Description */}
-                            <div className="pt-2.5 pb-2 flex-1 space-y-1.5">
+                            <div className="pt-2 pb-1.5 flex-1 space-y-1.5">
                                 <div className="flex items-baseline justify-between gap-1">
                                     <h3 className="font-extrabold text-sm sm:text-base text-brand-dark dark:text-slate-100 truncate">
                                         {partner.name}
@@ -221,12 +221,12 @@ export function RidePartnersSection({
                                         {partner.amharicName}
                                     </span>
                                 </div>
-                                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3 sm:line-clamp-none">
+                                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2 sm:line-clamp-none">
                                     {partner.description}
                                 </p>
 
                                 {/* Features Pill List */}
-                                <div className="space-y-1 pt-1.5">
+                                <div className="space-y-1 pt-1">
                                     {partner.features.slice(0, 3).map((feat, idx) => (
                                         <div
                                             key={idx}
@@ -240,19 +240,28 @@ export function RidePartnersSection({
                             </div>
 
                             {/* Airport Fare Estimate Pill */}
-                            <div className="my-2 p-2 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 flex items-center justify-between text-[11px] sm:text-xs">
+                            <div className="my-1.5 p-2 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 flex items-center justify-between text-[11px] sm:text-xs">
                                 <span className="text-slate-500 font-medium">Bole Airport:</span>
-                                <span className="font-extrabold text-brand-dark dark:text-slate-100">
+                                <span className="font-extrabold text-brand-dark dark:text-slate-100 tabular-nums">
                                     {partner.airportFareRange}
                                 </span>
                             </div>
 
-                            {/* Responsive Action Buttons (touch friendly, 44px+ on mobile) */}
-                            <div className="pt-2 flex flex-col gap-1.5">
+                            {/* Bounded horizontal action strip */}
+                            <div className="pt-2 mt-auto border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                                <a
+                                    href={partner.webUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition-colors truncate"
+                                >
+                                    <span>Official details</span>
+                                    <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                                </a>
                                 {partner.phone ? (
                                     <a
                                         href={partner.phone}
-                                        className="w-full inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 rounded-xl font-bold text-xs sm:text-sm bg-brand-primary hover:bg-teal-700 text-white shadow-xs transition-all active:scale-98"
+                                        className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl font-bold text-xs bg-brand-primary hover:bg-teal-700 text-white shadow-xs transition-all shrink-0 active:scale-98"
                                     >
                                         <Phone className="w-3.5 h-3.5 shrink-0" />
                                         <span>Call {partner.displayPhone}</span>
@@ -262,22 +271,12 @@ export function RidePartnersSection({
                                         href={partner.webUrl}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="w-full inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 rounded-xl font-bold text-xs sm:text-sm bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition-all active:scale-98"
+                                        className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl font-bold text-xs bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition-all shrink-0 active:scale-98"
                                     >
                                         <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                                        <span>Open Yango App</span>
+                                        <span>Open Yango</span>
                                     </a>
                                 )}
-
-                                <a
-                                    href={partner.webUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="w-full inline-flex items-center justify-center gap-1 py-1.5 text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
-                                >
-                                    <span>Official Details & App</span>
-                                    <ExternalLink className="w-2.5 h-2.5" />
-                                </a>
                             </div>
                         </Card>
                     ))}

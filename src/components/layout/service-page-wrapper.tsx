@@ -56,7 +56,7 @@ export function ServicePageWrapper({
             </div>
 
             {fullBleedBody ? (
-                <div className="w-full -mt-4 md:-mt-5 relative z-[1]">{children}</div>
+                <div className="w-full relative z-[1]">{children}</div>
             ) : (
                 <div className="container mx-auto px-4 sm:px-6 -mt-6 md:-mt-8 relative z-[1]">
                     {children}

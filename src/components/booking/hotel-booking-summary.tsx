@@ -14,24 +14,17 @@ import {
     Bus,
     Plane,
     Utensils,
-    Sparkles,
     User,
     Mail,
     Phone,
-    MapPin,
     Building2,
-    Check,
     ChevronDown,
     ChevronUp,
     Star,
     Tag,
     ThumbsUp,
-    HelpCircle,
     X,
-    CreditCard,
-    Lock,
     Loader2,
-    CalendarDays,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -49,7 +42,6 @@ import type { PaymentSuccessResult } from '@/lib/payment-success';
 import { toast } from 'sonner';
 import {
     COUNTRY_PHONE_CONFIGS,
-    getCountryConfig,
     validateEmail,
     validatePhoneNumber,
 } from '@/lib/phone-validation';
@@ -71,6 +63,8 @@ import { useTranslations } from '@/components/providers/locale-provider';
 import { resolveStrapiFileUrl } from '@/lib/admin-cms-client';
 import { cn } from '@/lib/utils';
 import { CameraDocumentScanner } from '@/components/booking/camera-document-scanner';
+import { GuestPhoneField } from '@/components/booking/guest-phone-field';
+import { parsePhoneToCountryAndNational, splitFullName } from '@/lib/guest-details-utils';
 import { acquireScannerIdToken } from '@/lib/scanner-auth';
 import {
     notifyIdentityScanOutcome,
@@ -158,21 +152,42 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
     const [editingDates, setEditingDates] = useState(false);
     const nights = nightsBetween(checkIn, checkOut);
 
-    const firstNameRef = useRef<HTMLInputElement>(null);
+    const fullNameRef = useRef<HTMLInputElement>(null);
+    const emailRef = useRef<HTMLInputElement>(null);
+    const phoneRef = useRef<HTMLInputElement>(null);
+    const recipientRef = useRef<HTMLInputElement>(null);
 
-    const [firstName, setFirstName] = useState(
-        () => user?.name?.split(/\s+/)[0] || '',
-    );
-    const [lastName, setLastName] = useState(
-        () => user?.name?.split(/\s+/).slice(1).join(' ') || '',
+    const [fullNameInput, setFullNameInput] = useState(
+        () => user?.name?.trim() || '',
     );
     const [email, setEmail] = useState(() => user?.email || '');
     const [emailError, setEmailError] = useState<string | null>(null);
-    const [phoneCountry, setPhoneCountry] = useState('ET');
-    const [phone, setPhone] = useState(() => user?.phone || '');
+    const initialParsedPhone = parsePhoneToCountryAndNational(user?.phone, 'ET');
+    const [phoneCountry, setPhoneCountry] = useState(initialParsedPhone.countryCode);
+    const [phone, setPhone] = useState(initialParsedPhone.nationalNumber);
     const [phoneError, setPhoneError] = useState<string | null>(null);
     const [scannedIdentity, setScannedIdentity] =
         useState<IdentityScanMetadataSnapshot | null>(null);
+
+    // Sync Firebase profile asynchronously if user session finishes hydrating after mount
+    useEffect(() => {
+        if (!user) return;
+        if (user.name?.trim()) {
+            setFullNameInput((prev) => (prev.trim() ? prev : user.name!.trim()));
+        }
+        if (user.email?.trim()) {
+            setEmail((prev) => (prev.trim() ? prev : user.email!.trim()));
+            setEmailError(null);
+        }
+        if (user.phone?.trim()) {
+            setPhone((prev) => {
+                if (prev.trim()) return prev;
+                const parsed = parsePhoneToCountryAndNational(user.phone, 'ET');
+                setPhoneCountry(parsed.countryCode);
+                return parsed.nationalNumber;
+            });
+        }
+    }, [user]);
 
     // Guest details & booking options
     const [paperlessConfirmation, setPaperlessConfirmation] = useState(true);
@@ -188,11 +203,6 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
     const [showCribPolicy, setShowCribPolicy] = useState(false);
     const [showConditionsModal, setShowConditionsModal] = useState(false);
     const [showPriceMatchModal, setShowPriceMatchModal] = useState(false);
-
-    const currentCountryConfig = useMemo(
-        () => getCountryConfig(phoneCountry),
-        [phoneCountry],
-    );
 
     const phoneValidation = useMemo(
         () =>
@@ -370,10 +380,17 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
         return null;
     }, [checkIn]);
 
-    const fullName = useMemo(
-        () => `${firstName.trim()} ${lastName.trim()}`.trim(),
-        [firstName, lastName],
-    );
+    const {
+        fullName,
+        firstName,
+        lastName,
+    } = useMemo(() => splitFullName(fullNameInput), [fullNameInput]);
+
+    const signInHref = useMemo(() => {
+        if (typeof window === 'undefined') return '/signin';
+        const target = `${window.location.pathname}${window.location.search}`;
+        return target && target !== '/' ? `/signin?redirect=${encodeURIComponent(target)}` : '/signin';
+    }, []);
 
     const hotelImage = useMemo(() => {
         const cover = hotelData?.image || hotelData?.media?.photos?.[0]?.url;
@@ -392,9 +409,9 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
     const checkInTimeLabel = hotelData?.checkin || 'From 2:00 PM';
     const checkOutTimeLabel = hotelData?.checkout || 'Until 12:00 PM';
 
-    const handleFocusGuestForm = () => {
-        firstNameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        firstNameRef.current?.focus();
+    const scrollAndFocus = (ref: React.RefObject<HTMLInputElement | null>) => {
+        ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        ref.current?.focus();
     };
 
     const snapshotPayload = useMemo(
@@ -479,14 +496,16 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
 
     // Validate Step 2 and proceed to Step 3 (Finish booking)
     const proceedToStep3 = () => {
-        if (!firstName.trim() || !lastName.trim()) {
-            toast.error(t('reserve.toastNameRequired') || 'Please enter your first and last name');
-            handleFocusGuestForm();
+        if (fullName.trim().length < 2) {
+            toast.error(t('reserve.toastNameRequired') || 'Please enter your full name');
+            scrollAndFocus(fullNameRef);
             return;
         }
 
         if (bookingFor === 'someone_else' && !recipientName.trim()) {
+            setShowOptionalPreferences(true);
             toast.error('Please enter the full name of the guest you are booking for');
+            scrollAndFocus(recipientRef);
             return;
         }
 
@@ -494,6 +513,7 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
         if (!emailCheck.isValid) {
             setEmailError(emailCheck.error || 'Please enter a valid email address');
             toast.error(emailCheck.error || 'Please enter a valid email address');
+            scrollAndFocus(emailRef);
             return;
         }
         setEmailError(null);
@@ -502,6 +522,7 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
         if (!phoneCheck.isValid) {
             setPhoneError(phoneCheck.error || 'Please enter a valid phone number');
             toast.error(phoneCheck.error || 'Please enter a valid phone number');
+            scrollAndFocus(phoneRef);
             return;
         }
         setPhoneError(null);
@@ -701,8 +722,8 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
             service: `${draft.hotelName} — ${draft.roomName}`,
             checkIn,
             checkOut,
-            amount: total,
-            currency,
+            amount: typeof result.amount === 'number' && result.amount > 0 ? result.amount : total,
+            currency: result.currency || currency,
             status: 'Confirmed',
             paymentMethod: result.method,
             paymentReference: ref,
@@ -725,18 +746,68 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
         }
     };
 
+    const stayDatesEditorBlock =
+        editingDates && currentStep === 2 ? (
+            <div className="grid gap-2 sm:grid-cols-2 pt-2 border-t border-slate-100 animate-in fade-in-50">
+                <div>
+                    <Label className="text-[10px] uppercase font-bold text-slate-400">Check-in</Label>
+                    <Popover
+                        trigger={
+                            <button type="button" className={cn(fieldClass, 'text-xs text-left')}>
+                                {checkIn ? formatAdminDate(checkIn) : 'Select date'}
+                            </button>
+                        }
+                        content={
+                            <div className="p-1">
+                                <Calendar
+                                    selected={checkIn ? parseDateLocal(checkIn) : undefined}
+                                    minDate={new Date()}
+                                    onSelect={(d) => {
+                                        const next = formatDateLocal(d);
+                                        setCheckIn(next);
+                                        if (!checkOut || checkOut <= next) {
+                                            setCheckOut(formatDateLocal(new Date(d.getTime() + 86400000)));
+                                        }
+                                    }}
+                                />
+                            </div>
+                        }
+                    />
+                </div>
+                <div>
+                    <Label className="text-[10px] uppercase font-bold text-slate-400">Check-out</Label>
+                    <Popover
+                        trigger={
+                            <button type="button" className={cn(fieldClass, 'text-xs text-left')}>
+                                {checkOut ? formatAdminDate(checkOut) : 'Select date'}
+                            </button>
+                        }
+                        content={
+                            <div className="p-1">
+                                <Calendar
+                                    selected={checkOut ? parseDateLocal(checkOut) : undefined}
+                                    minDate={checkIn ? parseDateLocal(checkIn) : new Date()}
+                                    onSelect={(d) => setCheckOut(formatDateLocal(d))}
+                                />
+                            </div>
+                        }
+                    />
+                </div>
+            </div>
+        ) : null;
+
     return (
-        <div className="min-h-screen bg-[#f5f5f5] pb-16 pt-14 md:pt-16 text-slate-800">
+        <div className="min-h-screen overflow-x-clip bg-[#f5f5f5] pb-16 pt-14 md:pt-16 text-slate-800">
             {/* Top Navigation Bar with Interactive 3-Step Stepper */}
             <header className="sticky top-14 md:top-16 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md shadow-sm">
-                <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4">
+                <div className="container mx-auto max-w-full px-3 sm:px-6 lg:px-8 py-2.5 md:py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-x-2 gap-y-2">
                     {confirmedReceipt ? (
                         <Link
                             href="/hotels"
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:border-brand-primary hover:text-brand-primary transition-colors shrink-0"
+                            className="order-1 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold text-slate-700 shadow-sm hover:border-brand-primary hover:text-brand-primary transition-colors max-w-[62%] md:max-w-none shrink-0"
                         >
-                            <ArrowLeft className="w-3.5 h-3.5" />
-                            <span>Browse Hotels</span>
+                            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Browse Hotels</span>
                         </Link>
                     ) : currentStep === 3 ? (
                         <button
@@ -747,34 +818,44 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                                     window.scrollTo({ top: 0, behavior: 'smooth' });
                                 }
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:border-brand-primary hover:text-brand-primary transition-colors shrink-0"
+                            className="order-1 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold text-slate-700 shadow-sm hover:border-brand-primary hover:text-brand-primary transition-colors max-w-[62%] md:max-w-none shrink-0"
                         >
-                            <ArrowLeft className="w-3.5 h-3.5" />
-                            <span>Back to your details</span>
+                            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Back to your details</span>
                         </button>
                     ) : (
                         <Link
                             href={backHref}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:border-brand-primary hover:text-brand-primary transition-colors shrink-0"
+                            className="order-1 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold text-slate-700 shadow-sm hover:border-brand-primary hover:text-brand-primary transition-colors max-w-[62%] md:max-w-none shrink-0"
                         >
-                            <ArrowLeft className="w-3.5 h-3.5" />
-                            <span>{t('reserve.backToRooms') || 'Change Room'}</span>
+                            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{t('reserve.backToRooms') || 'Change Room'}</span>
                         </Link>
                     )}
 
+                    {/* Price Display */}
+                    <div className="order-2 md:order-3 text-right shrink-0 ml-auto md:ml-0">
+                        <p className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-slate-400 leading-none mb-0.5">Total</p>
+                        <p className="text-xs sm:text-base font-extrabold text-brand-dark whitespace-nowrap tabular-nums">{formatCurrency(total, currency)}</p>
+                    </div>
+
                     {/* Interactive 3-Step Booking Breadcrumb Stepper */}
-                    <nav className="flex items-center gap-2 sm:gap-4 text-xs font-semibold text-slate-500">
+                    <nav
+                        aria-label="Booking progress"
+                        className="order-3 md:order-2 w-full md:w-auto pt-2 md:pt-0 border-t border-slate-100 md:border-t-0 flex items-center justify-center gap-1.5 sm:gap-4 text-[11px] sm:text-xs font-semibold text-slate-500 min-w-0"
+                    >
                         {/* Step 1: Your Selection */}
                         <Link
                             href={backHref}
-                            className="flex items-center gap-1.5 text-brand-primary hover:underline"
+                            className="flex items-center gap-1.5 text-brand-primary hover:underline min-w-0"
                         >
-                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-primary text-white text-[10px] font-bold">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-primary text-white text-[10px] font-bold">
                                 ✓
                             </span>
+                            <span className="sm:hidden font-bold truncate">Room</span>
                             <span className="hidden sm:inline font-bold">Your Selection</span>
                         </Link>
-                        <div className="h-0.5 w-4 sm:w-8 bg-brand-primary/40" />
+                        <div className="h-0.5 w-4 sm:w-8 shrink-0 bg-brand-primary/40" />
 
                         {/* Step 2: Your Details */}
                         {currentStep === 3 || confirmedReceipt ? (
@@ -784,26 +865,28 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                                     if (!confirmedReceipt) setCurrentStep(2);
                                 }}
                                 className={cn(
-                                    'flex items-center gap-1.5 text-brand-primary font-bold',
+                                    'flex items-center gap-1.5 text-brand-primary font-bold min-w-0',
                                     !confirmedReceipt && 'hover:underline cursor-pointer',
                                 )}
                             >
-                                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-primary text-white text-[10px] font-bold">
+                                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-primary text-white text-[10px] font-bold">
                                     ✓
                                 </span>
-                                <span>Your Details</span>
+                                <span className="sm:hidden truncate">Details</span>
+                                <span className="hidden sm:inline">Your Details</span>
                             </button>
                         ) : (
-                            <div className="flex items-center gap-1.5 text-brand-primary font-bold">
-                                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-primary text-white text-[10px] font-bold ring-2 ring-brand-primary/20">
+                            <div className="flex items-center gap-1.5 text-brand-primary font-bold min-w-0">
+                                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-primary text-white text-[10px] font-bold ring-2 ring-brand-primary/20">
                                     2
                                 </span>
-                                <span>Your Details</span>
+                                <span className="sm:hidden truncate">Details</span>
+                                <span className="hidden sm:inline">Your Details</span>
                             </div>
                         )}
                         <div
                             className={cn(
-                                'h-0.5 w-4 sm:w-8 transition-colors',
+                                'h-0.5 w-4 sm:w-8 shrink-0 transition-colors',
                                 currentStep === 3 || confirmedReceipt
                                     ? 'bg-brand-primary/40'
                                     : 'bg-slate-200',
@@ -813,7 +896,7 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                         {/* Step 3: Finish booking */}
                         <div
                             className={cn(
-                                'flex items-center gap-1.5 font-bold transition-colors',
+                                'flex items-center gap-1.5 font-bold transition-colors min-w-0',
                                 currentStep === 3 || confirmedReceipt
                                     ? 'text-brand-primary'
                                     : 'text-slate-400',
@@ -821,7 +904,7 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                         >
                             <span
                                 className={cn(
-                                    'flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold',
+                                    'flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
                                     confirmedReceipt
                                         ? 'bg-brand-primary text-white'
                                         : currentStep === 3
@@ -831,22 +914,52 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                             >
                                 {confirmedReceipt ? '✓' : '3'}
                             </span>
+                            <span className="sm:hidden truncate">Finish</span>
                             <span className="hidden sm:inline">Finish booking</span>
                         </div>
                     </nav>
-
-                    <div className="hidden md:block text-right shrink-0">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Total Price</p>
-                        <p className="text-base font-extrabold text-brand-dark">{formatCurrency(total, currency)}</p>
-                    </div>
                 </div>
             </header>
 
-            <main className="container mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 min-w-0">
-                {/* 2-Column Booking.com Layout: Left Sidebar + Right Main Form */}
+            <main className="container mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 min-w-0">
+                {/* Compact Mobile Stay Summary Bar (always visible above form on mobile/tablet) */}
+                {!confirmedReceipt && (
+                    <div className="lg:hidden mb-4 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-2">
+                        <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                                <p className="text-sm font-extrabold text-brand-dark truncate">{draft.hotelName}</p>
+                                <p className="text-xs text-slate-600 truncate">
+                                    {draft.roomQuantity}× {draft.roomName} · {nights} {nights === 1 ? 'night' : 'nights'}
+                                </p>
+                                <div className="flex items-center gap-2 mt-0.5">
+                                    <p className="text-[11px] font-medium text-slate-500">
+                                        {formatAdminDate(checkIn)} → {formatAdminDate(checkOut)}
+                                    </p>
+                                    {currentStep === 2 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setEditingDates((v) => !v)}
+                                            className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-primary hover:underline"
+                                        >
+                                            <Pencil className="w-3 h-3" />
+                                            <span>{editingDates ? 'Done' : 'Edit'}</span>
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Total</p>
+                                <p className="text-base font-extrabold text-brand-primary">{formatCurrency(total, currency)}</p>
+                            </div>
+                        </div>
+                        {stayDatesEditorBlock}
+                    </div>
+                )}
+
+                {/* 2-Column Booking Layout: Desktop Left Sidebar + Right Main Form */}
                 <div className="grid gap-6 lg:gap-8 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] items-start min-w-0">
-                    {/* LEFT COLUMN: Hotel Card, Stay Details, Price Breakdown & Urgency */}
-                    <aside className="space-y-4 order-2 lg:order-1 lg:sticky lg:top-32">
+                    {/* LEFT COLUMN: Hotel Card, Stay Details, Price Breakdown & Urgency (Desktop sticky) */}
+                    <aside className="hidden lg:block space-y-4 lg:sticky lg:top-32">
                         {/* 1. Hotel Overview Card */}
                         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
                             <div className="relative h-44 w-full overflow-hidden rounded-xl bg-slate-100">
@@ -963,54 +1076,7 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                                 )}
                             </div>
 
-                            {editingDates && currentStep === 2 && (
-                                <div className="grid gap-2 sm:grid-cols-2 pt-2 border-t border-slate-100 animate-in fade-in-50">
-                                    <div>
-                                        <Label className="text-[10px] uppercase font-bold text-slate-400">Check-in</Label>
-                                        <Popover
-                                            trigger={
-                                                <button type="button" className={cn(fieldClass, 'text-xs text-left')}>
-                                                    {checkIn ? formatAdminDate(checkIn) : 'Select date'}
-                                                </button>
-                                            }
-                                            content={
-                                                <div className="p-1">
-                                                    <Calendar
-                                                        selected={checkIn ? parseDateLocal(checkIn) : undefined}
-                                                        minDate={new Date()}
-                                                        onSelect={(d) => {
-                                                            const next = formatDateLocal(d);
-                                                            setCheckIn(next);
-                                                            if (!checkOut || checkOut <= next) {
-                                                                setCheckOut(formatDateLocal(new Date(d.getTime() + 86400000)));
-                                                            }
-                                                        }}
-                                                    />
-                                                </div>
-                                            }
-                                        />
-                                    </div>
-                                    <div>
-                                        <Label className="text-[10px] uppercase font-bold text-slate-400">Check-out</Label>
-                                        <Popover
-                                            trigger={
-                                                <button type="button" className={cn(fieldClass, 'text-xs text-left')}>
-                                                    {checkOut ? formatAdminDate(checkOut) : 'Select date'}
-                                                </button>
-                                            }
-                                            content={
-                                                <div className="p-1">
-                                                    <Calendar
-                                                        selected={checkOut ? parseDateLocal(checkOut) : undefined}
-                                                        minDate={checkIn ? parseDateLocal(checkIn) : new Date()}
-                                                        onSelect={(d) => setCheckOut(formatDateLocal(d))}
-                                                    />
-                                                </div>
-                                            }
-                                        />
-                                    </div>
-                                </div>
-                            )}
+                            {stayDatesEditorBlock}
                         </div>
 
                         {/* 3. Your Price Summary Card */}
@@ -1330,10 +1396,7 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                                                 }}
                                                 onSuccess={handlePaymentSuccess}
                                                 onCancel={() => {
-                                                    setCurrentStep(2);
-                                                    if (typeof window !== 'undefined') {
-                                                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                                                    }
+                                                    setPaymentPref('pay_at_property');
                                                 }}
                                             />
                                         </div>
@@ -1342,43 +1405,36 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                             </div>
                         ) : (
                             /* ======================================================== */
-                            /* STEP 2: YOUR DETAILS (SIMPLIFIED & STREAMLINED) */
+                            /* STEP 2: ESSENTIAL 3-FIELD DETAILS + COLLAPSED EXTRAS */
                             /* ======================================================== */
-                            <div className="space-y-5">
+                            <div className="space-y-4">
                                 {/* 1. Sign-in Prompt Banner */}
                                 {!user ? (
-                                    <div className="rounded-2xl border border-sky-200 bg-white p-4 flex items-center justify-between gap-3 shadow-sm">
-                                        <div className="flex items-center gap-3">
-                                            <User className="w-5 h-5 text-brand-primary shrink-0" />
-                                            <div className="text-xs sm:text-sm text-slate-700">
-                                                <Link href="/signin" className="font-bold text-brand-primary hover:underline">
-                                                    Sign in
-                                                </Link>{' '}
-                                                to book with saved details or{' '}
-                                                <Link href="/signin?tab=register" className="font-bold text-brand-primary hover:underline">
-                                                    register
-                                                </Link>{' '}
-                                                to manage your bookings on the go!
-                                            </div>
+                                    <div className="rounded-2xl border border-sky-200 bg-white px-4 py-3 flex items-center gap-3 shadow-sm">
+                                        <User className="w-4 h-4 text-brand-primary shrink-0" />
+                                        <div className="text-xs sm:text-sm text-slate-700">
+                                            <Link href={signInHref} className="font-bold text-brand-primary hover:underline">
+                                                Sign in
+                                            </Link>{' '}
+                                            to autofill saved details, or continue as a guest below.
                                         </div>
                                     </div>
                                 ) : (
-                                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 flex items-center gap-3 shadow-sm text-xs sm:text-sm text-emerald-950">
-                                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 px-4 py-3 flex items-center gap-2.5 shadow-sm text-xs sm:text-sm text-emerald-950">
+                                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                                         <span>
-                                            Signed in as <strong>{user.email}</strong>. This reservation will be linked to your BookAddis profile.
+                                            Signed in as <strong>{user.email}</strong>
                                         </span>
                                     </div>
                                 )}
 
-                                {/* 2. Primary Guest Details Form Card */}
-                                <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-4">
+                                {/* 2. Essential 3-Field Guest Details Card */}
+                                <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-4">
                                     <div>
-                                        <h2 className="text-lg font-extrabold text-brand-dark">Enter your details</h2>
-                                        <div className="mt-2 rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 text-xs font-medium text-slate-600 flex items-center gap-2">
-                                            <AlertCircle className="w-4 h-4 text-slate-500 shrink-0" />
-                                            <span>Almost done! Just fill in the * required info</span>
-                                        </div>
+                                        <h2 className="text-lg font-extrabold text-brand-dark">Guest details</h2>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            Just 3 quick fields to hold your room and send your confirmation.
+                                        </p>
                                     </div>
 
                                     <CameraDocumentScanner
@@ -1392,8 +1448,7 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                                         }
                                         onIdentityScanned={(res: ScanIdentityResult) => {
                                             const names = resolveIdentityNames(res);
-                                            if (names.firstName) setFirstName(names.firstName);
-                                            if (names.lastName) setLastName(names.lastName);
+                                            if (names.fullName) setFullNameInput(names.fullName);
                                             const matched = resolveMatchingPhoneCountry(
                                                 res,
                                                 COUNTRY_PHONE_CONFIGS,
@@ -1404,32 +1459,25 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                                         }}
                                     />
 
-                                    {/* Name fields */}
-                                    <div className="grid gap-3 sm:grid-cols-2">
-                                        <div className="space-y-1.5">
-                                            <Label className="text-xs font-bold text-slate-700">First name *</Label>
-                                            <Input
-                                                ref={firstNameRef}
-                                                className={fieldClass}
-                                                value={firstName}
-                                                onChange={(e) => setFirstName(e.target.value)}
-                                                placeholder="First name"
-                                                required
-                                            />
-                                        </div>
-                                        <div className="space-y-1.5">
-                                            <Label className="text-xs font-bold text-slate-700">Last name *</Label>
-                                            <Input
-                                                className={fieldClass}
-                                                value={lastName}
-                                                onChange={(e) => setLastName(e.target.value)}
-                                                placeholder="Last name"
-                                                required
-                                            />
-                                        </div>
+                                    {/* 1. Full Name */}
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="guest-full-name" className="text-xs font-bold text-slate-700">
+                                            Full name *
+                                        </Label>
+                                        <Input
+                                            id="guest-full-name"
+                                            ref={fullNameRef}
+                                            className={fieldClass}
+                                            autoComplete="name"
+                                            autoCapitalize="words"
+                                            value={fullNameInput}
+                                            onChange={(e) => setFullNameInput(e.target.value)}
+                                            placeholder="e.g. Abebe Bikila"
+                                            required
+                                        />
                                     </div>
 
-                                    {/* Email */}
+                                    {/* 2. Email */}
                                     <div className="space-y-1.5">
                                         <div className="flex items-center justify-between">
                                             <Label htmlFor="guest-email" className="text-xs font-bold text-slate-700">
@@ -1444,11 +1492,14 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                                         </div>
                                         <Input
                                             id="guest-email"
+                                            ref={emailRef}
                                             className={cn(
                                                 fieldClass,
                                                 emailError && 'border-rose-500 focus-visible:ring-rose-500/20 bg-rose-50/20 text-rose-950',
                                             )}
                                             type="email"
+                                            inputMode="email"
+                                            autoComplete="email"
                                             value={email}
                                             onChange={(e) => {
                                                 setEmail(e.target.value);
@@ -1465,458 +1516,353 @@ export function HotelBookingSummary({ draft, backHref }: Props) {
                                             placeholder="name@example.com"
                                             required
                                         />
-                                        <p className="text-[11px] text-slate-400">Confirmation email sent to this address</p>
+                                        <p className="text-[11px] text-slate-400">Confirmation sent to this email</p>
                                     </div>
 
-                                    {/* Country & Phone */}
-                                    <div className="grid gap-3 sm:grid-cols-2">
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="guest-country" className="text-xs font-bold text-slate-700">
-                                                Country/Region *
-                                            </Label>
-                                            <select
-                                                id="guest-country"
-                                                className={fieldClass}
-                                                value={phoneCountry}
-                                                onChange={(e) => {
-                                                    setPhoneCountry(e.target.value);
-                                                    if (phoneError) setPhoneError(null);
-                                                }}
-                                            >
-                                                {COUNTRY_PHONE_CONFIGS.map((c) => (
-                                                    <option key={c.code} value={c.code}>
-                                                        {c.flag} {c.name} ({c.dial})
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
+                                    {/* 3. Smart Phone */}
+                                    <GuestPhoneField
+                                        countryCode={phoneCountry}
+                                        nationalNumber={phone}
+                                        inputRef={phoneRef}
+                                        error={phoneError}
+                                        helperText="For instant booking updates and property check-in"
+                                        onChange={({ countryCode, nationalNumber }) => {
+                                            setPhoneCountry(countryCode);
+                                            setPhone(nationalNumber);
+                                            if (phoneError) setPhoneError(null);
+                                        }}
+                                        onBlur={() => {
+                                            if (phone.trim()) {
+                                                const check = validatePhoneNumber(phone, phoneCountry);
+                                                if (!check.isValid) setPhoneError(check.error || null);
+                                                else setPhoneError(null);
+                                            }
+                                        }}
+                                    />
+                                </section>
 
-                                        <div className="space-y-1.5">
-                                            <div className="flex items-center justify-between">
-                                                <Label htmlFor="guest-phone" className="text-xs font-bold text-slate-700">
-                                                    Phone number *
-                                                </Label>
-                                                {phoneValidation.isValid && phoneValidation.carrier && (
-                                                    <span className="text-[11px] font-semibold text-emerald-600">
-                                                        {phoneValidation.carrier}
+                                {/* 3. Single Collapsible Accordion for Optional Extras, Requests & Promo */}
+                                <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+                                    <button
+                                        type="button"
+                                        aria-expanded={showOptionalPreferences}
+                                        onClick={() => setShowOptionalPreferences((prev) => !prev)}
+                                        className="w-full px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50/70 transition-colors"
+                                    >
+                                        <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="text-sm font-extrabold text-brand-dark">
+                                                    Optional requests, add-ons &amp; promo code
+                                                </span>
+                                                {(appliedPromo.percent > 0 ||
+                                                    extrasQuote.total > 0 ||
+                                                    Boolean(specialRequests.trim()) ||
+                                                    Boolean(arrivalTime) ||
+                                                    needCrib ||
+                                                    needExtraBed ||
+                                                    bookingFor === 'someone_else') && (
+                                                    <span className="rounded-full bg-brand-primary/10 px-2 py-0.5 text-[10px] font-bold text-brand-primary">
+                                                        Customized
                                                     </span>
                                                 )}
                                             </div>
-                                            <div className="relative">
-                                                <Input
-                                                    id="guest-phone"
-                                                    className={cn(
-                                                        fieldClass,
-                                                        phoneError && 'border-rose-500 focus-visible:ring-rose-500/20 bg-rose-50/20 text-rose-950',
-                                                    )}
-                                                    type="tel"
-                                                    value={phone}
-                                                    onChange={(e) => {
-                                                        setPhone(e.target.value);
-                                                        if (phoneError) setPhoneError(null);
-                                                    }}
-                                                    onBlur={() => {
-                                                        if (phone.trim()) {
-                                                            const check = validatePhoneNumber(phone, phoneCountry);
-                                                            if (!check.isValid) setPhoneError(check.error || null);
-                                                            else setPhoneError(null);
-                                                        }
-                                                    }}
-                                                    placeholder={currentCountryConfig.placeholder}
-                                                    required
-                                                />
-                                            </div>
-                                            {phoneError ? (
-                                                <p className="flex items-center gap-1 text-xs font-semibold text-rose-600 mt-1">
-                                                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                                                    <span>{phoneError}</span>
-                                                </p>
-                                            ) : (
-                                                <p className="text-[11px] text-slate-400 mt-1">
-                                                    To verify your booking, and for the property to connect if needed
-                                                </p>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    {/* Paperless Confirmation Checkbox */}
-                                    <label className="flex items-start gap-2.5 pt-2 text-xs font-medium text-slate-700 cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            className="mt-0.5 h-4 w-4 rounded accent-brand-primary"
-                                            checked={paperlessConfirmation}
-                                            onChange={(e) => setPaperlessConfirmation(e.target.checked)}
-                                        />
-                                        <div>
-                                            <span className="font-semibold text-slate-900">
-                                                Yes, I want free paperless confirmation (recommended)
-                                            </span>
-                                            <p className="text-slate-500 text-[11px]">
-                                                We&apos;ll text you a link to download our app
+                                            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                                                Arrival time, special requests, shuttle/meal add-ons, promo codes
                                             </p>
                                         </div>
-                                    </label>
-
-                                    {/* Who are you booking for? */}
-                                    <div className="pt-3 border-t border-slate-100 space-y-2">
-                                        <Label className="text-xs font-bold text-slate-700">Who are you booking for? (optional)</Label>
-                                        <div className="space-y-2 text-xs font-semibold text-slate-800">
-                                            <label className="flex items-center gap-2 cursor-pointer">
-                                                <input
-                                                    type="radio"
-                                                    name="bookingFor"
-                                                    value="me"
-                                                    checked={bookingFor === 'me'}
-                                                    onChange={() => setBookingFor('me')}
-                                                    className="h-4 w-4 accent-brand-primary"
-                                                />
-                                                <span>I&apos;m the main guest</span>
-                                            </label>
-                                            <label className="flex items-center gap-2 cursor-pointer">
-                                                <input
-                                                    type="radio"
-                                                    name="bookingFor"
-                                                    value="someone_else"
-                                                    checked={bookingFor === 'someone_else'}
-                                                    onChange={() => setBookingFor('someone_else')}
-                                                    className="h-4 w-4 accent-brand-primary"
-                                                />
-                                                <span>I&apos;m booking for someone else</span>
-                                            </label>
-                                        </div>
-
-                                        {bookingFor === 'someone_else' && (
-                                            <div className="pt-2 animate-in fade-in-50">
-                                                <Label className="text-xs font-bold text-slate-700">Recipient Guest Full Name *</Label>
-                                                <Input
-                                                    className={cn(fieldClass, 'mt-1')}
-                                                    value={recipientName}
-                                                    onChange={(e) => setRecipientName(e.target.value)}
-                                                    placeholder="Full name of primary guest staying"
-                                                    required
-                                                />
-                                            </div>
+                                        {showOptionalPreferences ? (
+                                            <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                                        ) : (
+                                            <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
                                         )}
+                                    </button>
 
-                                        {/* Are you traveling for work? */}
-                                        <div className="pt-3 border-t border-slate-100 space-y-2">
-                                            <Label className="text-xs font-bold text-slate-700">Are you traveling for work? (optional)</Label>
-                                            <div className="flex gap-4 text-xs font-semibold text-slate-800">
-                                                <label className="flex items-center gap-2 cursor-pointer">
+                                    {showOptionalPreferences && (
+                                        <div className="px-4 pb-5 pt-2 sm:px-6 space-y-5 border-t border-slate-100 animate-in fade-in-50">
+                                            {/* Booking for / Work trip / Paperless */}
+                                            <div className="space-y-3">
+                                                <label className="flex items-start gap-2.5 text-xs font-medium text-slate-700 cursor-pointer">
                                                     <input
-                                                        type="radio"
-                                                        name="isWorkTrip"
-                                                        value="yes"
-                                                        checked={isWorkTrip === 'yes'}
-                                                        onChange={() => setIsWorkTrip('yes')}
-                                                        className="h-4 w-4 accent-brand-primary"
+                                                        type="checkbox"
+                                                        className="mt-0.5 h-4 w-4 rounded accent-brand-primary"
+                                                        checked={paperlessConfirmation}
+                                                        onChange={(e) => setPaperlessConfirmation(e.target.checked)}
                                                     />
-                                                    <span>Yes</span>
-                                                </label>
-                                                <label className="flex items-center gap-2 cursor-pointer">
-                                                    <input
-                                                        type="radio"
-                                                        name="isWorkTrip"
-                                                        value="no"
-                                                        checked={isWorkTrip === 'no'}
-                                                        onChange={() => setIsWorkTrip('no')}
-                                                        className="h-4 w-4 accent-brand-primary"
-                                                    />
-                                                    <span>No</span>
-                                                </label>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </section>
-
-                                {/* 3. Good to know Card */}
-                                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-2.5">
-                                    <h3 className="font-bold text-slate-900 text-sm">Good to know:</h3>
-                                    <div className="flex items-start gap-2.5 text-xs text-slate-700">
-                                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                                        <span>No payment needed now. You&apos;ll pay at the property.</span>
-                                    </div>
-                                    <div className="flex items-start gap-2.5 text-xs text-slate-700">
-                                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                                        <span>Congrats! You picked the best rate at {draft.hotelName}. Don&apos;t miss out, book now!</span>
-                                    </div>
-                                </div>
-
-                                {/* 4. Selected Room Card */}
-                                <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-3">
-                                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                                        <h3 className="font-extrabold text-brand-dark text-base">{draft.roomName}</h3>
-                                        <span className="text-[11px] font-semibold text-slate-500">Non-Smoking</span>
-                                    </div>
-                                    <div className="space-y-1.5 text-xs text-slate-600">
-                                        <div className="flex items-center gap-2">
-                                            <span className="font-semibold text-slate-800">Guests:</span>
-                                            <span>{draft.adults} {draft.adults === 1 ? 'adult' : 'adults'}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <span className="font-semibold text-slate-800">Main guest:</span>
-                                            <span>{fullName.trim() || 'Primary guest'}</span>
-                                        </div>
-                                        <div className="flex items-center gap-1.5 text-emerald-700 font-semibold pt-1">
-                                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                                            <span>Free cancellation up to 24h before check-in</span>
-                                        </div>
-                                    </div>
-                                </section>
-
-                                {/* 5. Add to your stay Card */}
-                                <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-3">
-                                    <h3 className="font-extrabold text-brand-dark text-base">Add to your stay</h3>
-                                    <div className="space-y-2.5">
-                                        {/* Shuttle */}
-                                        <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-slate-50/50 cursor-pointer transition-colors">
-                                            <input
-                                                type="checkbox"
-                                                className="mt-1 h-4 w-4 rounded accent-brand-primary shrink-0"
-                                                checked={wantShuttle}
-                                                onChange={(e) => setWantShuttle(e.target.checked)}
-                                            />
-                                            <div className="flex-1 text-xs">
-                                                <div className="flex items-center gap-2">
-                                                    <span className="font-bold text-slate-900">
-                                                        I&apos;m interested in requesting a free airport shuttle
+                                                    <span className="font-semibold text-slate-900">
+                                                        Send paperless confirmation (recommended)
                                                     </span>
-                                                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                                                        FREE
-                                                    </span>
+                                                </label>
+
+                                                <div className="pt-2 border-t border-slate-100 grid gap-3 sm:grid-cols-2">
+                                                    <div className="space-y-1.5">
+                                                        <Label className="text-xs font-bold text-slate-700">Booking for</Label>
+                                                        <div className="flex gap-4 text-xs font-semibold text-slate-800">
+                                                            <label className="flex items-center gap-1.5 cursor-pointer">
+                                                                <input
+                                                                    type="radio"
+                                                                    name="bookingFor"
+                                                                    value="me"
+                                                                    checked={bookingFor === 'me'}
+                                                                    onChange={() => setBookingFor('me')}
+                                                                    className="h-4 w-4 accent-brand-primary"
+                                                                />
+                                                                <span>Myself</span>
+                                                            </label>
+                                                            <label className="flex items-center gap-1.5 cursor-pointer">
+                                                                <input
+                                                                    type="radio"
+                                                                    name="bookingFor"
+                                                                    value="someone_else"
+                                                                    checked={bookingFor === 'someone_else'}
+                                                                    onChange={() => setBookingFor('someone_else')}
+                                                                    className="h-4 w-4 accent-brand-primary"
+                                                                />
+                                                                <span>Someone else</span>
+                                                            </label>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="space-y-1.5">
+                                                        <Label className="text-xs font-bold text-slate-700">Traveling for work?</Label>
+                                                        <div className="flex gap-4 text-xs font-semibold text-slate-800">
+                                                            <label className="flex items-center gap-1.5 cursor-pointer">
+                                                                <input
+                                                                    type="radio"
+                                                                    name="isWorkTrip"
+                                                                    value="yes"
+                                                                    checked={isWorkTrip === 'yes'}
+                                                                    onChange={() => setIsWorkTrip('yes')}
+                                                                    className="h-4 w-4 accent-brand-primary"
+                                                                />
+                                                                <span>Yes</span>
+                                                            </label>
+                                                            <label className="flex items-center gap-1.5 cursor-pointer">
+                                                                <input
+                                                                    type="radio"
+                                                                    name="isWorkTrip"
+                                                                    value="no"
+                                                                    checked={isWorkTrip === 'no'}
+                                                                    onChange={() => setIsWorkTrip('no')}
+                                                                    className="h-4 w-4 accent-brand-primary"
+                                                                />
+                                                                <span>No</span>
+                                                            </label>
+                                                        </div>
+                                                    </div>
                                                 </div>
-                                                <p className="text-slate-500 mt-0.5">
-                                                    We&apos;ll tell your accommodations you&apos;re interested so they can provide details.
-                                                </p>
-                                            </div>
-                                            <Bus className="w-5 h-5 text-slate-400 shrink-0 mt-0.5" />
-                                        </label>
 
-                                        {/* Rental Car Discount */}
-                                        <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-slate-50/50 cursor-pointer transition-colors">
-                                            <input
-                                                type="checkbox"
-                                                className="mt-1 h-4 w-4 rounded accent-brand-primary shrink-0"
-                                                checked={wantCar}
-                                                onChange={(e) => setWantCar(e.target.checked)}
-                                            />
-                                            <div className="flex-1 text-xs">
-                                                <span className="font-bold text-slate-900">
-                                                    Get 5% off a rental car — with free cancellation available
-                                                </span>
-                                                <p className="text-slate-500 mt-0.5">
-                                                    Save 5% on all rental cars — we&apos;ll show you car rental options in your booking confirmation.
-                                                </p>
-                                            </div>
-                                            <Car className="w-5 h-5 text-slate-400 shrink-0 mt-0.5" />
-                                        </label>
-
-                                        {/* Taxi / Ride partner option */}
-                                        <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-slate-50/50 cursor-pointer transition-colors">
-                                            <input
-                                                type="checkbox"
-                                                className="mt-1 h-4 w-4 rounded accent-brand-primary shrink-0"
-                                                checked={wantRide}
-                                                onChange={(e) => setWantRide(e.target.checked)}
-                                            />
-                                            <div className="flex-1 text-xs">
-                                                <span className="font-bold text-slate-900">
-                                                    Want to book a taxi or shuttle ride in advance?
-                                                </span>
-                                                <p className="text-slate-500 mt-0.5">
-                                                    Avoid surprises — get from the airport to your accommodations without any hassle. We&apos;ll add ride options (RIDE, FERES, Yango) to your confirmation.
-                                                </p>
-                                            </div>
-                                            <span className="text-[10px] font-black uppercase text-slate-400 border border-slate-300 rounded px-1.5 py-0.5 shrink-0 mt-0.5">
-                                                TAXI
-                                            </span>
-                                        </label>
-                                    </div>
-                                </section>
-
-                                {/* 6. Special Requests Card */}
-                                <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-3">
-                                    <h3 className="font-extrabold text-brand-dark text-base">Special requests</h3>
-                                    <p className="text-xs text-slate-500 leading-relaxed">
-                                        Special requests can&apos;t be guaranteed, but the property will do its best to meet your needs. You can always make a special request after your booking is complete.
-                                    </p>
-                                    <div className="space-y-1 pt-1">
-                                        <Label className="text-xs font-bold text-slate-700">
-                                            Please write your requests in English. (optional)
-                                        </Label>
-                                        <textarea
-                                            className="w-full min-h-[90px] rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/30"
-                                            maxLength={1000}
-                                            value={specialRequests}
-                                            onChange={(e) => setSpecialRequests(e.target.value)}
-                                            placeholder="e.g. Quiet room, upper floor, late arrival..."
-                                        />
-                                        <p className="text-[11px] text-slate-400 text-right">{specialRequests.length}/1000</p>
-                                    </div>
-                                </section>
-
-                                {/* 7. Your Arrival Time Card */}
-                                <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-3">
-                                    <h3 className="font-extrabold text-brand-dark text-base">Your arrival time</h3>
-                                    <div className="flex items-start gap-2.5 text-xs text-slate-700">
-                                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                                        <span>Your room will be ready for check-in at {checkInTimeLabel.replace(/^From\s+/i, '')}</span>
-                                    </div>
-                                    <div className="flex items-start gap-2.5 text-xs text-slate-700">
-                                        <Building2 className="w-4 h-4 text-brand-primary shrink-0 mt-0.5" />
-                                        <span>24-hour front desk — help whenever you need it!</span>
-                                    </div>
-
-                                    <div className="pt-1">
-                                        <Label htmlFor="arrival-time-select" className="text-xs font-bold text-slate-700">
-                                            Add your estimated arrival time (optional)
-                                        </Label>
-                                        <select
-                                            id="arrival-time-select"
-                                            className={cn(fieldClass, 'mt-1')}
-                                            value={arrivalTime}
-                                            onChange={(e) => setArrivalTime(e.target.value)}
-                                        >
-                                            {ARRIVAL_TIME_OPTIONS.map((opt) => (
-                                                <option key={opt.value} value={opt.value}>
-                                                    {opt.label}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <p className="text-[11px] text-slate-400 mt-1">Time is for Addis Ababa time zone</p>
-                                    </div>
-                                </section>
-
-                                {/* 8. Cribs and Extra Beds Card */}
-                                <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-3">
-                                    <h3 className="font-extrabold text-brand-dark text-base">Cribs and extra beds</h3>
-                                    <div className="space-y-1 text-xs text-slate-500">
-                                        <p>• Requests are subject to availability</p>
-                                        <p>• Requests need to be confirmed by the property</p>
-                                        <p>• Requests not labeled &ldquo;Free&rdquo; could incur extra charges</p>
-                                    </div>
-                                    <div>
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowCribPolicy(true)}
-                                            className="text-xs font-semibold text-brand-primary hover:underline cursor-pointer"
-                                        >
-                                            Read full crib and extra bed policy
-                                        </button>
-                                    </div>
-
-                                    <div className="pt-2 border-t border-slate-100 space-y-2">
-                                        <p className="text-xs font-bold text-slate-800">
-                                            Add to your {draft.roomName}:
-                                        </p>
-                                        <div className="space-y-2 text-xs font-medium text-slate-800">
-                                            <label className="flex items-center gap-2.5 cursor-pointer">
-                                                <input
-                                                    type="checkbox"
-                                                    className="h-4 w-4 rounded accent-brand-primary"
-                                                    checked={needCrib}
-                                                    onChange={(e) => setNeedCrib(e.target.checked)}
-                                                />
-                                                <span className="font-semibold text-slate-900">Crib</span>
-                                                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                                                    Free
-                                                </span>
-                                            </label>
-                                            <label className="flex items-center gap-2.5 cursor-pointer">
-                                                <input
-                                                    type="checkbox"
-                                                    className="h-4 w-4 rounded accent-brand-primary"
-                                                    checked={needExtraBed}
-                                                    onChange={(e) => setNeedExtraBed(e.target.checked)}
-                                                />
-                                                <span className="font-semibold text-slate-900">Extra rollaway bed</span>
-                                            </label>
-                                        </div>
-                                    </div>
-                                </section>
-
-                                {/* 9. Optional Meal Plan & Promo Codes Card */}
-                                <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-3">
-                                    <h3 className="font-extrabold text-brand-dark text-base">Meal plan & promotion</h3>
-                                    <div className="space-y-3">
-                                        <div>
-                                            <Label className="text-xs font-bold text-slate-700">Meal Plan</Label>
-                                            <select
-                                                className={cn(fieldClass, 'mt-1')}
-                                                value={mealPlan}
-                                                onChange={(e) => setMealPlan(normalizeMealPlan(e.target.value))}
-                                            >
-                                                {MEAL_PLAN_OPTIONS.map((opt) => (
-                                                    <option key={opt.code} value={opt.code}>
-                                                        {opt.label} — {opt.description}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-
-                                        <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-slate-100">
-                                            <div className="space-y-1">
-                                                <Label className="text-xs font-bold text-slate-700">Promo Code</Label>
-                                                <Input
-                                                    className={fieldClass}
-                                                    value={promoCode}
-                                                    onChange={(e) => setPromoCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
-                                                    placeholder="e.g. WELCOME15"
-                                                />
-                                                {codePromo.percent > 0 && promoCode.trim() && (
-                                                    <p className="text-xs text-emerald-600 font-semibold flex items-center gap-1">
-                                                        ✓ Code applied: {codePromo.percent}% discount!
-                                                    </p>
-                                                )}
-                                                {codePromo.reason && promoCode.trim() && <p className="text-xs text-amber-700">{codePromo.reason}</p>}
-                                            </div>
-                                            <div className="space-y-1">
-                                                <Label className="text-xs font-bold text-slate-700">Referral Code</Label>
-                                                <Input
-                                                    className={fieldClass}
-                                                    value={referralCode}
-                                                    onChange={(e) => setReferralCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
-                                                    placeholder="e.g. FA-ALEM842"
-                                                />
-                                                {codePromo.percent > 0 && !promoCode.trim() && referralCode.trim() && (
-                                                    <p className="text-xs text-emerald-600 font-semibold flex items-center gap-1">
-                                                        ✓ Referral applied: {codePromo.percent}% discount!
-                                                    </p>
+                                                {bookingFor === 'someone_else' && (
+                                                    <div>
+                                                        <Label className="text-xs font-bold text-slate-700">Recipient Guest Full Name *</Label>
+                                                        <Input
+                                                            ref={recipientRef}
+                                                            className={cn(fieldClass, 'mt-1')}
+                                                            value={recipientName}
+                                                            onChange={(e) => setRecipientName(e.target.value)}
+                                                            placeholder="Full name of primary guest staying"
+                                                            required
+                                                        />
+                                                    </div>
                                                 )}
                                             </div>
+
+                                            {/* Stay Add-ons */}
+                                            <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                                                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                                                    Add to your stay
+                                                </h3>
+                                                <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/50 cursor-pointer">
+                                                    <input
+                                                        type="checkbox"
+                                                        className="mt-1 h-4 w-4 rounded accent-brand-primary shrink-0"
+                                                        checked={wantShuttle}
+                                                        onChange={(e) => setWantShuttle(e.target.checked)}
+                                                    />
+                                                    <div className="flex-1 text-xs">
+                                                        <span className="font-bold text-slate-900">
+                                                            Add airport shuttle transfer
+                                                        </span>
+                                                        <p className="text-slate-500 mt-0.5">
+                                                            Added to your stay quote based on property transfer rates.
+                                                        </p>
+                                                    </div>
+                                                    <Bus className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                                                </label>
+
+                                                <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/50 cursor-pointer">
+                                                    <input
+                                                        type="checkbox"
+                                                        className="mt-1 h-4 w-4 rounded accent-brand-primary shrink-0"
+                                                        checked={wantRide}
+                                                        onChange={(e) => setWantRide(e.target.checked)}
+                                                    />
+                                                    <div className="flex-1 text-xs">
+                                                        <span className="font-bold text-slate-900">
+                                                            Airport pickup / city ride coordination
+                                                        </span>
+                                                        <p className="text-slate-500 mt-0.5">
+                                                            We&apos;ll include RIDE, FERES &amp; Yango pickup coordination.
+                                                        </p>
+                                                    </div>
+                                                </label>
+
+                                                <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/50 cursor-pointer">
+                                                    <input
+                                                        type="checkbox"
+                                                        className="mt-1 h-4 w-4 rounded accent-brand-primary shrink-0"
+                                                        checked={wantCar}
+                                                        onChange={(e) => setWantCar(e.target.checked)}
+                                                    />
+                                                    <div className="flex-1 text-xs">
+                                                        <span className="font-bold text-slate-900">
+                                                            Car rental coordination
+                                                        </span>
+                                                    </div>
+                                                    <Car className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                                                </label>
+                                            </div>
+
+                                            {/* Arrival time & Cribs */}
+                                            <div className="pt-3 border-t border-slate-100 grid gap-3 sm:grid-cols-2">
+                                                <div>
+                                                    <Label htmlFor="arrival-time-select" className="text-xs font-bold text-slate-700">
+                                                        Estimated arrival time
+                                                    </Label>
+                                                    <select
+                                                        id="arrival-time-select"
+                                                        className={cn(fieldClass, 'mt-1')}
+                                                        value={arrivalTime}
+                                                        onChange={(e) => setArrivalTime(e.target.value)}
+                                                    >
+                                                        {ARRIVAL_TIME_OPTIONS.map((opt) => (
+                                                            <option key={opt.value} value={opt.value}>
+                                                                {opt.label}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+
+                                                <div>
+                                                    <Label className="text-xs font-bold text-slate-700">Meal plan</Label>
+                                                    <select
+                                                        className={cn(fieldClass, 'mt-1')}
+                                                        value={mealPlan}
+                                                        onChange={(e) => setMealPlan(normalizeMealPlan(e.target.value))}
+                                                    >
+                                                        {MEAL_PLAN_OPTIONS.map((opt) => (
+                                                            <option key={opt.code} value={opt.code}>
+                                                                {opt.label} — {opt.description}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                            </div>
+
+                                            {/* Special Requests & Cribs */}
+                                            <div className="space-y-2">
+                                                <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-slate-800">
+                                                    <label className="flex items-center gap-2 cursor-pointer">
+                                                        <input
+                                                            type="checkbox"
+                                                            className="h-4 w-4 rounded accent-brand-primary"
+                                                            checked={needCrib}
+                                                            onChange={(e) => setNeedCrib(e.target.checked)}
+                                                        />
+                                                        <span className="font-semibold text-slate-900">Baby crib (Free)</span>
+                                                    </label>
+                                                    <label className="flex items-center gap-2 cursor-pointer">
+                                                        <input
+                                                            type="checkbox"
+                                                            className="h-4 w-4 rounded accent-brand-primary"
+                                                            checked={needExtraBed}
+                                                            onChange={(e) => setNeedExtraBed(e.target.checked)}
+                                                        />
+                                                        <span className="font-semibold text-slate-900">Extra rollaway bed</span>
+                                                    </label>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowCribPolicy(true)}
+                                                        className="text-xs font-semibold text-brand-primary hover:underline cursor-pointer"
+                                                    >
+                                                        Crib policy
+                                                    </button>
+                                                </div>
+
+                                                <Label className="text-xs font-bold text-slate-700 block pt-1">
+                                                    Special requests (optional)
+                                                </Label>
+                                                <textarea
+                                                    className="w-full min-h-[76px] rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/30"
+                                                    maxLength={1000}
+                                                    value={specialRequests}
+                                                    onChange={(e) => setSpecialRequests(e.target.value)}
+                                                    placeholder="e.g. Quiet room, upper floor, late arrival..."
+                                                />
+                                            </div>
+
+                                            {/* Promo & Referral Codes */}
+                                            <div className="pt-3 border-t border-slate-100 grid gap-3 sm:grid-cols-2">
+                                                <div className="space-y-1">
+                                                    <Label className="text-xs font-bold text-slate-700">Promo Code</Label>
+                                                    <Input
+                                                        className={fieldClass}
+                                                        value={promoCode}
+                                                        onChange={(e) => setPromoCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
+                                                        placeholder="e.g. WELCOME15"
+                                                    />
+                                                    {codePromo.percent > 0 && promoCode.trim() && (
+                                                        <p className="text-xs text-emerald-600 font-semibold">
+                                                            ✓ Code applied: {codePromo.percent}% discount!
+                                                        </p>
+                                                    )}
+                                                    {codePromo.reason && promoCode.trim() && (
+                                                        <p className="text-xs text-amber-700">{codePromo.reason}</p>
+                                                    )}
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label className="text-xs font-bold text-slate-700">Referral Code</Label>
+                                                    <Input
+                                                        className={fieldClass}
+                                                        value={referralCode}
+                                                        onChange={(e) => setReferralCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
+                                                        placeholder="e.g. FA-ALEM842"
+                                                    />
+                                                    {codePromo.percent > 0 && !promoCode.trim() && referralCode.trim() && (
+                                                        <p className="text-xs text-emerald-600 font-semibold">
+                                                            ✓ Referral applied: {codePromo.percent}% discount!
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            </div>
                                         </div>
-                                    </div>
+                                    )}
                                 </section>
 
-                                {/* 10. Bottom Action & CTA Bar */}
-                                <div className="pt-2 space-y-3">
-                                    <div className="flex items-center justify-between gap-4">
+                                {/* 4. Bottom Primary CTA Bar */}
+                                <div className="pt-1 space-y-2.5">
+                                    <Button
+                                        type="button"
+                                        className="min-h-[50px] w-full text-sm sm:text-base font-extrabold rounded-xl bg-brand-primary text-white hover:bg-teal-700 shadow-md transition-all flex items-center justify-center gap-2"
+                                        onClick={proceedToStep3}
+                                    >
+                                        <span>Continue to payment · {formatCurrency(total, currency)}</span>
+                                    </Button>
+
+                                    <div className="flex items-center justify-between text-xs pt-1">
                                         <button
                                             type="button"
                                             onClick={() => setShowPriceMatchModal(true)}
-                                            className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-primary hover:underline cursor-pointer shrink-0"
+                                            className="inline-flex items-center gap-1.5 font-bold text-brand-primary hover:underline cursor-pointer"
                                         >
                                             <Tag className="w-3.5 h-3.5" />
                                             <span>We Price Match</span>
                                         </button>
-
-                                        <Button
-                                            type="button"
-                                            className="min-h-[48px] px-8 text-sm sm:text-base font-extrabold rounded-xl bg-brand-primary text-white hover:bg-teal-700 shadow-md transition-all flex items-center gap-2"
-                                            onClick={proceedToStep3}
-                                        >
-                                            <span>Next: Final details</span>
-                                            <span>&gt;</span>
-                                        </Button>
-                                    </div>
-
-                                    <div className="text-right">
                                         <button
                                             type="button"
                                             onClick={() => setShowConditionsModal(true)}
-                                            className="text-xs font-medium text-brand-primary hover:underline"
+                                            className="font-medium text-brand-primary hover:underline"
                                         >
-                                            What are my booking conditions?
+                                            Booking conditions
                                         </button>
                                     </div>
                                 </div>

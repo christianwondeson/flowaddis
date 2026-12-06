@@ -10,7 +10,7 @@ import { NextResponse } from 'next/server';
  */
 
 const WINDOW_MS = 60_000;
-const MAX_REQUESTS_PER_WINDOW = 60;
+const MAX_REQUESTS_PER_WINDOW = 90;
 
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
@@ -32,10 +32,10 @@ function pruneBuckets(now: number) {
     }
 }
 
-function rateLimitHotelPublicApi(ip: string): NextResponse | null {
+function rateLimitHotelPublicApi(ip: string, scope: string): NextResponse | null {
     const now = Date.now();
     pruneBuckets(now);
-    const key = `hotel:${ip}`;
+    const key = `hotel:${scope}:${ip}`;
     let b = buckets.get(key);
     if (!b || now > b.resetAt) {
         b = { count: 0, resetAt: now + WINDOW_MS };
@@ -56,9 +56,13 @@ export type HotelDetailGuardResult =
     | { ok: false; response: NextResponse };
 
 /**
- * Validates `hotelId` and applies a shared per-IP rate limit for hotel detail endpoints.
+ * Validates `hotelId` and applies a per-IP per-endpoint rate limit for hotel detail endpoints.
  */
-export function assertHotelDetailAccess(request: Request, rawHotelId: string | null): HotelDetailGuardResult {
+export function assertHotelDetailAccess(
+    request: Request,
+    rawHotelId: string | null,
+    scope = 'default',
+): HotelDetailGuardResult {
     if (!rawHotelId?.trim()) {
         return { ok: false, response: NextResponse.json({ error: 'Hotel ID is required' }, { status: 400 }) };
     }
@@ -67,7 +71,7 @@ export function assertHotelDetailAccess(request: Request, rawHotelId: string | n
         return { ok: false, response: NextResponse.json({ error: 'Invalid hotel ID' }, { status: 400 }) };
     }
 
-    const limited = rateLimitHotelPublicApi(getClientIp(request));
+    const limited = rateLimitHotelPublicApi(getClientIp(request), scope);
     if (limited) {
         return { ok: false, response: limited };
     }

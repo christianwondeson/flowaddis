@@ -39,9 +39,9 @@ import {
 } from '@/lib/local-payment-checkout';
 import {
     etbToUsdDisplay,
-    getPublicEtbPerUsd,
     usdToEtbDisplay,
 } from '@/lib/etb-usd';
+import { useEtbUsdRate } from '@/hooks/use-etb-usd-rate';
 import { nestCheckoutMoney } from '@/lib/currency-utils';
 import type { PaymentSuccessResult } from '@/lib/payment-success';
 import { useMpgsCheckout } from '@/hooks/use-mpgs-checkout';
@@ -124,6 +124,8 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
             : 'USD');
     const { t, locale } = useTranslations();
     const { startMpgsCheckout } = useMpgsCheckout();
+    const { etbPerUsd: livePublicFx } = useEtbUsdRate();
+    const [quotedFxPerUsd, setQuotedFxPerUsd] = useState<number | null>(null);
 
     const telebirrSchema = useMemo(
         () =>
@@ -178,12 +180,11 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
     }, [customerPhone, externalSnapshot]);
 
     const formattedBookingPhone = useMemo(() => {
-        return toLocalEthiopianPhone(bookingPhone);
+        const local = toLocalEthiopianPhone(bookingPhone);
+        return ET_MOBILE_PATTERN.test(local) ? local : '';
     }, [bookingPhone]);
 
-    const isPhoneLocked = useMemo(() => {
-        return Boolean(formattedBookingPhone && ET_MOBILE_PATTERN.test(formattedBookingPhone));
-    }, [formattedBookingPhone]);
+    const isPhoneLocked = false;
 
     // CBE Birr (and future local banks) collect an Ethiopian mobile number to receive the USSD push.
     // Pre-populates with booking details phone when available and locks it to avoid mismatch.
@@ -296,11 +297,14 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
               ? 'USD'
               : currencyCode || 'USD';
     const listingIsEtb = String(currencyCode || '').toUpperCase() === 'ETB';
-    // Never use the old ×55 hack. ETB listings stay as-is; USD listings use public FX until quote returns.
+    const effectiveFxRate = quotedFxPerUsd ?? livePublicFx;
+    // ETB listings convert dynamically via live FX rate; USD listings convert via live/quoted FX rate.
     const localFallbackEtb = listingIsEtb
         ? amount
-        : usdToEtbDisplay(amount, getPublicEtbPerUsd());
-    const cardUsdAmount = listingIsEtb ? etbToUsdDisplay(amount) : amount;
+        : usdToEtbDisplay(amount, effectiveFxRate);
+    const cardUsdAmount = listingIsEtb
+        ? etbToUsdDisplay(amount, effectiveFxRate)
+        : amount;
     const displayAmount =
         method === 'telebirr' || method === 'cbebirr'
             ? etbQuoteAmount ?? localFallbackEtb
@@ -410,6 +414,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
                         externalItemId,
                         currency: listingIsEtb ? 'ETB' : currencyCode || 'USD',
                         paymentChannel: 'cbe_birr',
+                        metadata: externalSnapshot?.metadata,
                         external_snapshot: externalSnapshot,
                     }),
                 });
@@ -421,6 +426,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
                         typeof data.fxEtbPerUsd === 'number' &&
                         data.fxEtbPerUsd > 0
                     ) {
+                        setQuotedFxPerUsd(data.fxEtbPerUsd);
                         try {
                             sessionStorage.setItem(
                                 'bookaddis_fx_etb_per_usd',
@@ -957,19 +963,19 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
                 </p>
                 {isCardMethod && listingIsEtb ? (
                     <p className="mx-auto max-w-sm text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                        Charged in USD (CBE rate ≈ {getPublicEtbPerUsd()} ETB = 1 USD).
+                        Charged in USD (FX rate ≈ {effectiveFxRate.toFixed(2)} ETB = 1 USD).
                         Listing {formatCurrency(amount, 'ETB')}.
                     </p>
                 ) : null}
                 {(method === 'cbebirr' || method === 'telebirr') && etbQuoteLoading ? (
-                    <p className="text-[11px] text-slate-500">Updating ETB amount with CBE rate…</p>
+                    <p className="text-[11px] text-slate-500">Updating ETB amount with live FX rate…</p>
                 ) : null}
                 {(method === 'cbebirr' || method === 'telebirr') &&
                 !listingIsEtb &&
                 etbQuoteAmount != null ? (
                     <p className="mx-auto max-w-sm text-[11px] leading-snug text-slate-500">
-                        Converted from {formatCurrency(amount, 'USD')} at today’s CBE remittance
-                        rate.
+                        Converted from {formatCurrency(amount, 'USD')} at live FX rate
+                        ({effectiveFxRate.toFixed(2)} ETB/USD).
                     </p>
                 ) : null}
             </div>

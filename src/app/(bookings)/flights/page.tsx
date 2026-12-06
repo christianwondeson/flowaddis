@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, Suspense } from 'react';
-import { Plane, Calendar as CalendarIcon, Search, SlidersHorizontal, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plane, Calendar as CalendarIcon, Pencil, Search, SlidersHorizontal, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { FlightFilters } from '@/components/flights/flight-filters';
@@ -11,8 +11,7 @@ import { Calendar } from '@/components/ui/calendar';
 import { Popover } from '@/components/ui/popover';
 import { FlightBookingModal } from '@/components/booking/flight-booking-modal';
 import { formatCurrency } from '@/lib/currency';
-import { useAuth } from '@/components/providers/auth-provider';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useFlights, useFlightDetail } from '@/hooks/use-flights';
 import { toast } from 'sonner';
 import { FlightRouteSelect } from '@/components/search/flight-route-select';
@@ -153,9 +152,6 @@ function FlightsPageContent() {
     const isDetailExpired =
         (detailError as (Error & { code?: string }) | null)?.code === 'FLIGHT_OFFER_EXPIRED';
 
-    const { user } = useAuth();
-    const router = useRouter();
-
     const handleSearch = () => {
         if (!fromCode || !toCode || !departDate) {
             toast.error(t('flightSearch.toastFillFields'));
@@ -202,10 +198,6 @@ function FlightsPageContent() {
     };
 
     const handleBook = (flight: any) => {
-        if (!user) {
-            router.push('/signin');
-            return;
-        }
         setSelectedFlight(flight);
         setIsBookingOpen(true);
     };
@@ -256,9 +248,9 @@ function FlightsPageContent() {
             <div className="min-h-[50vh] pb-4 md:pb-8">
                 <div className="w-full">
                     {/* Search Widget */}
-                    <Card className="listing-search p-4 sm:p-5 md:p-6 mb-0">
+                    <Card className="listing-search p-3 sm:p-5 md:p-6 mb-0">
                         {!hasSearched ? (
-                            <div className="space-y-4">
+                            <div className="space-y-4 animate-panel-reveal">
                                 <div className="flex items-center gap-4">
                                     <div className="inline-flex rounded-xl bg-gray-100 dark:bg-slate-800 p-1">
                                         <button
@@ -345,9 +337,9 @@ function FlightsPageContent() {
                                         <div className="md:col-span-2">
                                             <TravelerCabinSelector value={trav} onChange={setTrav} />
                                         </div>
-                                        <div className="md:col-span-2">
+                                        <div className="md:col-span-2 flex justify-end md:block">
                                             <Button
-                                                className="w-full h-11 md:h-[52px] flex items-center justify-center gap-2 bg-brand-primary hover:bg-teal-700 text-white font-semibold text-sm sm:text-base rounded-xl shadow-md shadow-brand-primary/20 transition-all"
+                                                className="w-auto px-6 h-10 md:w-full md:h-[52px] flex items-center justify-center gap-2 bg-brand-primary hover:bg-teal-700 text-white font-semibold text-xs sm:text-sm md:text-base rounded-xl shadow-md shadow-brand-primary/20 transition-all"
                                                 onClick={handleSearch}
                                                 disabled={isLoading}
                                             >
@@ -357,30 +349,38 @@ function FlightsPageContent() {
                                     </div>
                             </div>
                         ) : (
-                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                                <div className="flex flex-wrap gap-2 text-sm">
-                                    <span className="inline-flex items-center px-3 py-1.5 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-600 rounded-lg font-semibold text-slate-700 dark:text-slate-200 text-xs sm:text-sm">
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-3">
+                                <div className="flex flex-wrap gap-1.5 sm:gap-2 text-xs sm:text-sm">
+                                    <span className="inline-flex items-center px-2.5 py-1 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-600 rounded-lg font-semibold text-slate-700 dark:text-slate-200">
                                         {flightType === 'ROUNDTRIP' ? t('flightSearch.tripRound') : t('flightSearch.tripOneWay')}
                                     </span>
-                                    <span className="inline-flex items-center px-3 py-1.5 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-600 rounded-lg font-semibold text-slate-700 dark:text-slate-200 text-xs sm:text-sm">
+                                    <span className="inline-flex items-center px-2.5 py-1 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-600 rounded-lg font-semibold text-slate-700 dark:text-slate-200">
                                         {`${fromCode} → ${toCode}`}
                                     </span>
-                                    <span className="inline-flex items-center px-3 py-1.5 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-600 rounded-lg font-semibold text-slate-700 dark:text-slate-200 text-xs sm:text-sm">
+                                    <span className="inline-flex items-center px-2.5 py-1 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-600 rounded-lg font-semibold text-slate-700 dark:text-slate-200">
                                         {`${formatDateEnglishStr(departDate)}${flightType === 'ROUNDTRIP' && flightReturnDate ? `  ${formatDateEnglishStr(flightReturnDate)}` : ''}`}
                                     </span>
-                                    <span className="inline-flex items-center px-3 py-1.5 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-600 rounded-lg font-semibold text-slate-700 dark:text-slate-200 text-xs sm:text-sm">
+                                    <span className="inline-flex items-center px-2.5 py-1 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-600 rounded-lg font-semibold text-slate-700 dark:text-slate-200">
                                         {`${adultsPart}${childrenPart} • ${cabinStr}`}
                                     </span>
                                 </div>
-                                <div className="flex items-center gap-2 shrink-0">
-                                    <Button variant="outline" onClick={() => setHasSearched(false)} size="sm" className="h-9 px-3.5 text-xs sm:text-sm rounded-lg">{t('flightSearch.editSearch')}</Button>
+                                <div className="flex items-center justify-end gap-2 shrink-0">
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => setHasSearched(false)}
+                                        size="sm"
+                                        className="edit-glow-cue h-8 px-3 rounded-full text-xs font-bold border-teal-400/60 bg-teal-50/90 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/70 gap-1.5"
+                                    >
+                                        <Pencil className="w-3 h-3 shrink-0" />
+                                        {t('flightSearch.editSearch')}
+                                    </Button>
                                 </div>
                             </div>
                         )}
                     </Card>
 
                     {/* Flight Results Layout */}
-                    <div id="flight-results-anchor" className="flex flex-col lg:flex-row gap-5 lg:gap-6 mt-5 scroll-mt-24">
+                    <div id="flight-results-anchor" className="flex flex-col lg:flex-row gap-3.5 lg:gap-6 mt-3 sm:mt-5 scroll-mt-24">
                         {/* Desktop Sticky Filters (Stops + Cabin + Airlines together so nothing overlaps or detaches) */}
                         <aside className="hidden lg:block w-[280px] xl:w-[300px] shrink-0">
                             <div className="sticky top-[calc(4.75rem+env(safe-area-inset-top,0px))] self-start max-h-[calc(100vh-5.25rem-env(safe-area-inset-top,0px))] overflow-y-auto overscroll-contain scrollbar-hide">
@@ -463,7 +463,7 @@ function FlightsPageContent() {
 
                             {/* Collapsible Inline Mobile Filters (no sticky overlap) */}
                             {mobileFiltersOpen && (
-                                <div className="lg:hidden space-y-3">
+                                <div className="lg:hidden space-y-3 animate-panel-reveal">
                                     <FlightFilters
                                         idPrefix="mobile"
                                         stops={searchParams.stops}
@@ -530,53 +530,53 @@ function FlightsPageContent() {
                                 <Card key={flight.id || `${flight.flightNumber}-${idx}`} className="listing-panel group overflow-hidden hover:shadow-md hover:border-teal-200/80 dark:hover:border-teal-800 transition-all duration-300">
                                     <div className="flex flex-col md:flex-row">
                                         {/* Main Info */}
-                                        <div className="flex-1 p-4 sm:p-5">
-                                            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 md:gap-6">
+                                        <div className="flex-1 p-3 sm:p-5">
+                                            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 md:gap-6">
                                                 {/* Airline */}
-                                                <div className="flex items-center gap-3 w-full md:w-48">
-                                                    <div className="w-12 h-12 md:w-14 md:h-14 shrink-0 bg-slate-50 dark:bg-slate-800 rounded-xl p-1.5 flex items-center justify-center border border-slate-100 dark:border-slate-600 group-hover:border-teal-200 transition-colors overflow-hidden">
+                                                <div className="flex items-center gap-2.5 sm:gap-3 w-full md:w-48">
+                                                    <div className="w-10 h-10 md:w-14 md:h-14 shrink-0 bg-slate-50 dark:bg-slate-800 rounded-xl p-1.5 flex items-center justify-center border border-slate-100 dark:border-slate-600 group-hover:border-teal-200 transition-colors overflow-hidden">
                                                         {flight.airlineLogo ? (
                                                             <img src={flight.airlineLogo} alt={flight.airline} className="w-full h-full object-contain" />
                                                         ) : (
-                                                            <Plane className="w-6 h-6 text-gray-300 dark:text-slate-600" />
+                                                            <Plane className="w-5 h-5 md:w-6 md:h-6 text-gray-300 dark:text-slate-600" />
                                                         )}
                                                     </div>
                                                     <div className="min-w-0">
-                                                        <h3 className="font-bold text-slate-900 dark:text-slate-100 truncate">{flight.airline || t('flightSearch.airlineFallback')}</h3>
-                                                        <div className="flex items-center gap-2">
-                                                            <span className="text-xs text-gray-500 dark:text-slate-400">{flight.flightNumber}</span>
+                                                        <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">{flight.airline || t('flightSearch.airlineFallback')}</h3>
+                                                        <div className="flex items-center gap-1.5">
+                                                            <span className="text-[11px] sm:text-xs text-gray-500 dark:text-slate-400">{flight.flightNumber}</span>
                                                             <span className="w-1 h-1 bg-gray-300 dark:bg-slate-600 rounded-full"></span>
-                                                            <span className="text-xs font-medium text-brand-primary">{flight.cabinClass}</span>
+                                                            <span className="text-[11px] sm:text-xs font-medium text-brand-primary">{flight.cabinClass}</span>
                                                         </div>
                                                     </div>
                                                 </div>
 
                                                 {/* Route */}
-                                                <div className="flex-1 w-full max-w-md mx-auto space-y-2">
+                                                <div className="flex-1 w-full max-w-md mx-auto space-y-1.5 sm:space-y-2">
                                                     <div className="flex items-center justify-between">
                                                         <div className="text-left">
-                                                            <div className="text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-100">{flight.departureTime}</div>
-                                                            <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-tighter">{fromCode}</div>
+                                                            <div className="text-lg sm:text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-100">{flight.departureTime}</div>
+                                                            <div className="text-[11px] sm:text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-tighter">{fromCode}</div>
                                                         </div>
 
-                                                        <div className="flex-1 px-4 flex flex-col items-center">
+                                                        <div className="flex-1 px-2.5 sm:px-4 flex flex-col items-center">
                                                             <div className="text-[10px] font-medium text-gray-400 dark:text-slate-500 mb-1 uppercase tracking-widest">{flight.duration}</div>
                                                             <div className="w-full h-[2px] bg-gray-100 dark:bg-slate-700 relative">
                                                                 <div className="absolute inset-0 bg-gradient-to-r from-transparent via-brand-primary/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                                                                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-card px-2">
-                                                                    <Plane className="w-4 h-4 text-brand-primary/40 group-hover:text-brand-primary transition-colors rotate-90" />
+                                                                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-card px-1.5 sm:px-2">
+                                                                    <Plane className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-brand-primary/40 group-hover:text-brand-primary transition-colors rotate-90" />
                                                                 </div>
                                                             </div>
                                                             <div className="text-[10px] font-bold text-brand-secondary mt-1 uppercase tracking-widest">{flight.stops}</div>
                                                         </div>
 
                                                         <div className="text-right">
-                                                            <div className="text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-100">{flight.arrivalTime}</div>
-                                                            <div className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-tighter">{toCode}</div>
+                                                            <div className="text-lg sm:text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-100">{flight.arrivalTime}</div>
+                                                            <div className="text-[11px] sm:text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-tighter">{toCode}</div>
                                                         </div>
                                                     </div>
                                                     {flight.returnDepartureTime && (
-                                                        <div className="flex items-center justify-between pt-2 border-t border-dashed border-gray-100 dark:border-slate-700/80 text-xs text-slate-500 dark:text-slate-400">
+                                                        <div className="flex items-center justify-between pt-1.5 border-t border-dashed border-gray-100 dark:border-slate-700/80 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
                                                             <span className="font-semibold text-slate-700 dark:text-slate-200">{flight.returnDepartureTime}</span>
                                                             <span>{flight.returnDuration} • {flight.returnStops}</span>
                                                             <span className="font-semibold text-slate-700 dark:text-slate-200">{flight.returnArrivalTime}</span>
@@ -587,21 +587,21 @@ function FlightsPageContent() {
                                         </div>
 
                                         {/* Price & Actions Section */}
-                                        <div className="md:w-48 lg:w-52 bg-gray-50/60 dark:bg-slate-800/50 border-t md:border-t-0 md:border-l border-gray-100 dark:border-slate-700 p-4 md:p-5 flex flex-row md:flex-col items-center justify-between md:justify-center gap-3">
+                                        <div className="md:w-48 lg:w-52 bg-gray-50/60 dark:bg-slate-800/50 border-t md:border-t-0 md:border-l border-gray-100 dark:border-slate-700 p-3 sm:p-4 md:p-5 flex flex-row md:flex-col items-center justify-between md:justify-center gap-2.5 sm:gap-3">
                                             <div className="text-left md:text-center min-w-0">
-                                                <div className="text-[11px] text-gray-500 dark:text-slate-400 mb-0.5">{t('flightSearch.priceFrom')}</div>
-                                                <div className="text-xl sm:text-2xl font-black text-brand-primary tabular-nums truncate">
+                                                <div className="text-[10px] sm:text-[11px] text-gray-500 dark:text-slate-400 mb-0.5">{t('flightSearch.priceFrom')}</div>
+                                                <div className="text-lg sm:text-xl md:text-2xl font-black text-brand-primary tabular-nums truncate">
                                                     {formatCurrency(flight.price?.amount || 0, flight.price?.currency || searchParams.currency || 'USD')}
                                                 </div>
-                                                <div className="text-[10px] text-gray-400 dark:text-slate-500 uppercase font-semibold tracking-wider">{t('flightSearch.inclTaxesFees')}</div>
+                                                <div className="text-[9px] sm:text-[10px] text-gray-400 dark:text-slate-500 uppercase font-semibold tracking-wider">{t('flightSearch.inclTaxesFees')}</div>
                                             </div>
-                                            <div className="flex flex-row md:flex-col items-center gap-2 shrink-0 md:w-full">
+                                            <div className="flex flex-row md:flex-col items-center gap-1.5 sm:gap-2 shrink-0 md:w-full">
                                                 <Button
                                                     type="button"
                                                     variant="outline"
                                                     size="sm"
                                                     onClick={() => handleViewDetails(flight)}
-                                                    className="h-9 px-3 text-xs font-semibold rounded-lg md:w-full md:order-2"
+                                                    className="h-8.5 sm:h-9 px-2.5 sm:px-3 text-xs font-semibold rounded-xl md:w-full md:order-2"
                                                 >
                                                     {t('flightSearch.viewDetails')}
                                                 </Button>
@@ -609,7 +609,7 @@ function FlightsPageContent() {
                                                     type="button"
                                                     size="sm"
                                                     onClick={() => handleBook(flight)}
-                                                    className="h-9 md:h-10 px-4 text-xs sm:text-sm font-semibold rounded-lg bg-brand-primary hover:bg-brand-dark text-white shadow-sm md:w-full md:order-1"
+                                                    className="h-8.5 sm:h-9 md:h-10 px-3.5 sm:px-4 text-xs sm:text-sm font-bold rounded-xl bg-brand-primary hover:bg-brand-dark text-white shadow-sm md:w-full md:order-1"
                                                 >
                                                     {t('flightSearch.select')}
                                                 </Button>
@@ -707,8 +707,8 @@ function FlightsPageContent() {
 
                 {/* Flight Detail Modal - premium redesign */}
                 {isDetailOpen && (
-                    <div className="fixed inset-0 z-[10000] flex items-end md:items-center justify-center p-0 md:p-6 bg-slate-900/70 dark:bg-black/70 backdrop-blur-sm transition-all">
-                        <div className="w-full md:max-w-3xl bg-white dark:bg-slate-900 rounded-t-3xl md:rounded-3xl shadow-2xl border border-gray-100 dark:border-slate-700 max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-300">
+                    <div className="fixed inset-0 z-[10000] flex items-end md:items-center justify-center p-0 md:p-6 bg-slate-900/70 dark:bg-black/70 backdrop-blur-xs animate-backdrop-in">
+                        <div className="w-full md:max-w-3xl bg-white dark:bg-slate-900 rounded-t-3xl md:rounded-3xl shadow-2xl border border-gray-100 dark:border-slate-700 max-h-[90vh] overflow-hidden flex flex-col animate-sheet-up">
                             <div className="flex items-center justify-between p-6 border-b border-gray-100 dark:border-slate-700 bg-gray-50/50 dark:bg-slate-800/80">
                                 <div className="flex items-center gap-4">
                                     <div className="inline-flex rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-600 p-1 shadow-sm">

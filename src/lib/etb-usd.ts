@@ -1,9 +1,9 @@
 /**
  * Client display fallback for ETB↔USD.
- * Prefer Nest quote-etb (live CBE remittance rate). Env is last-resort only.
+ * Prefer live /api/fx/etb-usd & Nest quote-etb. Env is last-resort only.
  */
 
-const DEFAULT_ETB_PER_USD = 130;
+const DEFAULT_ETB_PER_USD = 160;
 
 export function getPublicEtbPerUsd(): number {
     const n = Number.parseFloat(

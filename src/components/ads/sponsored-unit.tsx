@@ -43,6 +43,7 @@ export function SponsoredUnit({ ad, compact, className }: Props) {
         <div
             className={cn(
                 'group overflow-hidden rounded-2xl border bg-gradient-to-b shadow-sm transition-shadow hover:shadow-md',
+                compact && 'flex items-center gap-3 p-2.5 sm:p-3 rounded-xl',
                 tone.shell,
                 className,
             )}
@@ -50,41 +51,64 @@ export function SponsoredUnit({ ad, compact, className }: Props) {
             {ad.imageUrl ? (
                 <div
                     className={cn(
-                        'relative overflow-hidden bg-slate-50/80',
-                        compact ? 'aspect-[16/9]' : 'aspect-[4/3]',
+                        'relative overflow-hidden bg-slate-50/80 dark:bg-slate-800/70 shrink-0',
+                        compact
+                            ? 'w-20 h-14 sm:w-24 sm:h-16 rounded-lg border border-slate-100 dark:border-slate-700/60'
+                            : 'aspect-[4/3]',
                     )}
                 >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                         src={ad.imageUrl}
                         alt={ad.altText}
-                        className="absolute inset-0 h-full w-full object-contain p-3 transition-transform duration-500 group-hover:scale-[1.02]"
+                        className={cn(
+                            'absolute inset-0 h-full w-full object-contain transition-transform duration-500 group-hover:scale-[1.02]',
+                            compact ? 'p-1.5' : 'p-3',
+                        )}
                     />
                 </div>
             ) : null}
-            <div className={cn('space-y-1.5', compact ? 'p-3' : 'p-3.5')}>
-                <span
-                    className={cn(
-                        'inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em]',
-                        tone.chip,
-                    )}
-                >
-                    {ad.sponsor || 'Sponsored'}
-                </span>
+            <div className={cn(compact ? 'flex-1 min-w-0 space-y-0.5' : 'space-y-1.5 p-3.5')}>
+                <div className={cn('flex items-center gap-2', compact && 'justify-between')}>
+                    <span
+                        className={cn(
+                            'inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] shrink-0',
+                            tone.chip,
+                        )}
+                    >
+                        {ad.sponsor || 'Sponsored'}
+                    </span>
+                    {compact && ad.cta ? (
+                        <span
+                            className={cn(
+                                'inline-flex items-center gap-0.5 text-[11px] font-bold shrink-0',
+                                tone.cta,
+                            )}
+                        >
+                            {ad.cta}
+                            <ArrowUpRight className="w-3 h-3 opacity-80" />
+                        </span>
+                    ) : null}
+                </div>
                 <p
                     className={cn(
                         'font-semibold text-slate-900 dark:text-slate-100 leading-snug',
-                        compact ? 'text-sm' : 'text-[15px]',
+                        compact ? 'text-xs sm:text-sm truncate' : 'text-[15px]',
                     )}
                 >
                     {ad.title || ad.altText}
                 </p>
                 {ad.subtitle ? (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-2">
+                    <p
+                        className={cn(
+                            'text-xs text-slate-500 dark:text-slate-400 leading-relaxed',
+                            compact ? 'line-clamp-1 text-[11px]' : 'line-clamp-2',
+                        )}
+                    >
                         {ad.subtitle}
                     </p>
                 ) : null}
-                {ad.cta ? (
+                {!compact && ad.cta ? (
                     <p
                         className={cn(
                             'inline-flex items-center gap-1 text-xs font-semibold pt-0.5',

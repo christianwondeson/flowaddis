@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { pickNestCreateSessionBody } from '@/lib/nest-checkout-body';
+import { buildNormalizedNestBookingBody } from '@/lib/nest-checkout-body';
 import { verifyFirebaseIdToken } from '@/lib/verify-firebase-id-token';
 import { getSafeBackendBaseUrl } from '@/lib/safe-backend-url';
 
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
         }
 
         const body = await req.json();
-        const nestBody = pickNestCreateSessionBody(body);
+        const nestBody = buildNormalizedNestBookingBody(body);
 
         let backendUrl: string;
         try {

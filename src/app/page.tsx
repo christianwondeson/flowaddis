@@ -20,7 +20,7 @@ export default function HomePage() {
   return (
     <div className="min-h-screen overflow-x-hidden page-muted">
       {/* Hero Section with Slider */}
-      <section className="relative min-h-[500px] md:h-[540px] lg:h-[600px] xl:h-[640px] flex items-center justify-center pt-20 md:pt-24 lg:pt-28 no-scrollbar">
+      <section className="relative min-h-[450px] sm:min-h-[500px] md:h-[540px] lg:h-[600px] xl:h-[640px] flex items-center justify-center no-scrollbar">
         <HeroSlider>
           <div className="w-full">
             <SearchWidget onTabChange={(tab) => setActiveTab(tab)} />
@@ -28,7 +28,7 @@ export default function HomePage() {
         </HeroSlider>
       </section>
 
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 space-y-16 md:space-y-24 py-12 md:py-16">
+      <div className="container mx-auto px-3 sm:px-6 lg:px-8 space-y-12 md:space-y-20 py-8 sm:py-12 md:py-16">
         {/* Offers Section - COMMENTED OUT (Mock Data) */}
         {/* <section>
           <OffersSection />

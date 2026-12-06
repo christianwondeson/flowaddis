@@ -48,36 +48,36 @@ export function AdContainer({
         <div className={cn('relative w-full', clearFixedHeader && HEADER_CLEAR)}>
             {header ? <div className="w-full">{header}</div> : null}
 
-            {mobileAd ? (
-                <div
-                    className="lg:hidden mx-auto w-full max-w-[1200px] px-4 sm:px-5 pt-3"
-                    onMouseEnter={() => setPaused(true)}
-                    onMouseLeave={() => setPaused(false)}
-                >
-                    <SponsoredUnit ad={mobileAd} compact />
-                    {mobileAds.length > 1 ? (
-                        <div className="mt-2 flex justify-center gap-1.5">
-                            {mobileAds.map((a, i) => (
-                                <button
-                                    key={a.id}
-                                    type="button"
-                                    aria-label={`Sponsored ${i + 1}`}
-                                    onClick={() => setMobileIndex(i)}
-                                    className={cn(
-                                        'h-1.5 rounded-full transition-all',
-                                        i === mobileIndex
-                                            ? 'w-4 bg-slate-400'
-                                            : 'w-1.5 bg-slate-200',
-                                    )}
-                                />
-                            ))}
-                        </div>
-                    ) : null}
-                </div>
-            ) : null}
-
             <div className="w-full bg-[#f3f6f8] dark:bg-slate-950/60 border-t border-slate-200/70 dark:border-slate-800">
-                <div className="mx-auto w-full max-w-[1760px] flex flex-col xl:flex-row items-start gap-3 xl:gap-4 px-3 sm:px-4 lg:px-4 pt-0 pb-8 lg:pb-12">
+                {mobileAd ? (
+                    <div
+                        className="lg:hidden mx-auto w-full max-w-[1200px] px-3 sm:px-5 pt-3 pb-1"
+                        onMouseEnter={() => setPaused(true)}
+                        onMouseLeave={() => setPaused(false)}
+                    >
+                        <SponsoredUnit ad={mobileAd} compact />
+                        {mobileAds.length > 1 ? (
+                            <div className="mt-1.5 flex justify-center gap-1.5">
+                                {mobileAds.map((a, i) => (
+                                    <button
+                                        key={a.id}
+                                        type="button"
+                                        aria-label={`Sponsored ${i + 1}`}
+                                        onClick={() => setMobileIndex(i)}
+                                        className={cn(
+                                            'h-1.5 rounded-full transition-all',
+                                            i === mobileIndex
+                                                ? 'w-4 bg-slate-400'
+                                                : 'w-1.5 bg-slate-200 dark:bg-slate-700',
+                                        )}
+                                    />
+                                ))}
+                            </div>
+                        ) : null}
+                    </div>
+                ) : null}
+
+                <div className="mx-auto w-full max-w-[1760px] flex flex-col xl:flex-row items-start gap-3 xl:gap-5 px-3 sm:px-4 lg:px-5 pt-0 pb-8 lg:pb-12">
                     {hasLeft ? (
                         <div className="hidden 2xl:block shrink-0 w-[168px] pt-5">
                             <AdSidebar ads={leftAds!} position="left" />
@@ -87,8 +87,8 @@ export function AdContainer({
                     <div
                         className={cn(
                             'flex-1 min-w-0 w-full',
-                            header && '-mt-5 sm:-mt-6 md:-mt-7',
-                            !header && 'pt-4 lg:pt-5',
+                            header && (mobileAd ? 'pt-2 lg:pt-0 lg:-mt-7' : '-mt-4 sm:-mt-6 lg:-mt-7'),
+                            !header && (mobileAd ? 'pt-2.5 lg:pt-5' : 'pt-4 lg:pt-5'),
                             contentClassName,
                         )}
                     >

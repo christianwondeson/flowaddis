@@ -9,15 +9,19 @@ const buckets = new Map<string, Bucket>();
 
 export function assertGuestTokenRateLimit(params: {
     ip: string;
-    email: string;
+    email?: string;
+    scope?: string;
 }): { ok: true } | { ok: false; retryAfterSec: number } {
     const now = Date.now();
     const windowMs = 60 * 60 * 1000; // 1 hour
+    const prefix = params.scope ? `${params.scope}:` : '';
 
     const checks: Array<{ key: string; limit: number }> = [
-        { key: `ip:${params.ip || 'unknown'}`, limit: 20 },
-        { key: `email:${params.email}`, limit: 8 },
+        { key: `${prefix}ip:${params.ip || 'unknown'}`, limit: 20 },
     ];
+    if (params.email) {
+        checks.push({ key: `${prefix}email:${params.email}`, limit: 8 });
+    }
 
     for (const { key, limit } of checks) {
         let b = buckets.get(key);

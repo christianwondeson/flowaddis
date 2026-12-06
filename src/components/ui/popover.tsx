@@ -43,7 +43,10 @@ export const Popover: React.FC<PopoverProps> = ({
     const calculatePosition = useCallback((triggerEl: HTMLElement | null, contentEl: HTMLElement | null) => {
         if (!triggerEl) return null;
         const rect = triggerEl.getBoundingClientRect();
-        const contentWidth = contentEl?.offsetWidth || 280;
+        const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
+        const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 768;
+        const fallbackWidth = Math.min(300, Math.max(220, viewportWidth - 16));
+        const contentWidth = contentEl?.offsetWidth || fallbackWidth;
         let left: number;
         if (align === 'right') {
             left = rect.right - contentWidth;
@@ -54,7 +57,7 @@ export const Popover: React.FC<PopoverProps> = ({
         }
 
         const contentH = contentEl?.offsetHeight || 320;
-        const spaceBelow = window.innerHeight - rect.bottom;
+        const spaceBelow = viewportHeight - rect.bottom;
         const spaceAbove = rect.top;
         let place: 'top' | 'bottom' = 'bottom';
         if (placement === 'top') place = 'top';
@@ -63,8 +66,8 @@ export const Popover: React.FC<PopoverProps> = ({
             place = spaceBelow >= contentH + 12 || spaceBelow >= spaceAbove ? 'bottom' : 'top';
         }
 
-        const top = place === 'bottom' ? rect.bottom + 8 : Math.max(8, rect.top - contentH - 8);
-        const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
+        const rawTop = place === 'bottom' ? rect.bottom + 8 : rect.top - contentH - 8;
+        const top = Math.max(8, Math.min(rawTop, viewportHeight - Math.min(contentH, viewportHeight - 16) - 8));
         const clampedLeft = Math.max(8, Math.min(left, viewportWidth - contentWidth - 8));
         return { top, left: clampedLeft, width: rect.width, placement: place };
     }, [align, placement]);
@@ -118,9 +121,15 @@ export const Popover: React.FC<PopoverProps> = ({
 
         window.addEventListener('scroll', onScrollOrResize, { passive: true, capture: true });
         window.addEventListener('resize', onScrollOrResize, { passive: true });
+        let ro: ResizeObserver | undefined;
+        if (typeof ResizeObserver !== 'undefined' && contentRef.current) {
+            ro = new ResizeObserver(onScrollOrResize);
+            ro.observe(contentRef.current);
+        }
 
         return () => {
             if (rAF !== null) cancelAnimationFrame(rAF);
+            ro?.disconnect();
             window.removeEventListener('scroll', onScrollOrResize, true);
             window.removeEventListener('resize', onScrollOrResize);
         };
@@ -141,7 +150,7 @@ export const Popover: React.FC<PopoverProps> = ({
     const popoverContent = isOpen && (
         <div
             className={clsx(
-                "bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-gray-100 dark:border-slate-700 p-4 min-w-[240px] z-[10005] animate-in fade-in zoom-in-95 duration-150",
+                "bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-gray-100 dark:border-slate-700 p-3 sm:p-4 min-w-[240px] max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] overflow-auto z-[10005] animate-in fade-in zoom-in-95 duration-150",
                 className
             )}
             style={portal && coords ? {

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo } from 'react';
-import { Star, MapPin, Share2, Heart, ChevronRight, ArrowLeft } from 'lucide-react';
+import { Star, MapPin, Share2, Heart, ArrowLeft, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
 import { useTripStore } from '@/store/trip-store';
@@ -25,8 +25,44 @@ export const HotelDetailHeader: React.FC<HotelDetailHeaderProps> = ({ hotel, act
     const router = useRouter();
     const { addToTrip, currentTrip, removeFromTrip } = useTripStore();
     const [savedHotelId, setSavedHotelId] = React.useState<string | null>(null);
+    const [copiedShare, setCopiedShare] = React.useState(false);
 
     const inTrip = useMemo(() => currentTrip.some((i) => i.type === 'hotel' && (i.details?.id === hotel?.id || i.details?.serviceName === hotel?.name)), [currentTrip, hotel?.id, hotel?.name]);
+
+    const rawStars = Number(hotel?.star_rating);
+    const starCount = Number.isFinite(rawStars) && rawStars > 0 ? Math.min(5, Math.max(1, Math.round(rawStars))) : 4;
+
+    const handleShare = async () => {
+        if (typeof window === 'undefined') return;
+        const shareUrl = window.location.href;
+        const shareTitle = hotel?.name || 'BookAddis Hotel';
+        try {
+            if (navigator.share) {
+                await navigator.share({ title: shareTitle, url: shareUrl });
+                return;
+            }
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(shareUrl);
+                setCopiedShare(true);
+                window.setTimeout(() => setCopiedShare(false), 2000);
+            }
+        } catch {
+            // User cancelled native share sheet or clipboard unavailable
+        }
+    };
+
+    const handleBack = () => {
+        if (backHref) {
+            router.push(backHref);
+            return;
+        }
+        // Avoid bouncing to /reserve when history stack is reserve → detail
+        if (typeof window !== 'undefined' && window.history.length > 1) {
+            router.back();
+            return;
+        }
+        router.push('/hotels');
+    };
 
     const handleHeartClick = (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -72,56 +108,78 @@ export const HotelDetailHeader: React.FC<HotelDetailHeaderProps> = ({ hotel, act
 
     return (
         <div className="bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-700">
-            <div className="container mx-auto px-4">
-                {/* Top Bar with Back Button */}
-                <div className="flex items-center py-2 border-b border-gray-50 dark:border-slate-800">
+            <div className="container mx-auto px-3 sm:px-4">
+                {/* Unified utility bar: mobile merges Back + Save + Share in one row; desktop keeps compact Back */}
+                <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2 border-b border-gray-100 dark:border-slate-800">
                     <button
                         type="button"
-                        onClick={() => {
-                            if (backHref) {
-                                router.push(backHref);
-                                return;
-                            }
-                            // Avoid bouncing to /reserve when history stack is reserve → detail
-                            if (
-                                typeof window !== 'undefined' &&
-                                window.history.length > 1
-                            ) {
-                                router.back();
-                                return;
-                            }
-                            router.push('/hotels');
-                        }}
-                        className="flex items-center gap-1 text-xs font-bold text-gray-500 dark:text-slate-400 hover:text-brand-primary transition-colors"
+                        onClick={handleBack}
+                        className="inline-flex items-center gap-1.5 h-8 px-2 -ml-2 rounded-lg text-xs font-bold text-gray-600 dark:text-slate-300 hover:text-brand-primary hover:bg-muted/60 transition-colors"
                     >
-                        <ArrowLeft className="w-4 h-4" />
-                        {t('hotelDetail.back')}
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>{t('hotelDetail.back')}</span>
                     </button>
+
+                    {/* Mobile quick actions (hidden on md+ where full action rail sits beside title) */}
+                    <div className="flex md:hidden items-center gap-1">
+                        <Popover
+                            isOpen={!!savedHotelId}
+                            onOpenChange={(open) => !open && setSavedHotelId(null)}
+                            trigger={
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={handleHeartClick}
+                                    className={`h-8 w-8 rounded-full ${inTrip ? 'text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40' : 'text-brand-primary hover:bg-brand-primary/10'}`}
+                                    aria-label={inTrip ? t('hotelDetail.ariaRemoveFromTrip') : t('hotelDetail.ariaAddToTrip')}
+                                    title={inTrip ? t('hotelDetail.ariaRemoveFromTrip') : t('hotelDetail.ariaAddToTrip')}
+                                >
+                                    <Heart className={`w-4 h-4 ${inTrip ? 'fill-current' : ''}`} />
+                                </Button>
+                            }
+                            content={<SavedToTripPopover hotel={hotel} isOpen={!!savedHotelId} onClose={() => setSavedHotelId(null)} />}
+                            placement="bottom"
+                            align="right"
+                        />
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={handleShare}
+                            className="h-8 w-8 rounded-full text-brand-primary hover:bg-brand-primary/10"
+                            aria-label="Share property"
+                            title={copiedShare ? 'Link copied' : 'Share'}
+                        >
+                            {copiedShare ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
+                        </Button>
+                    </div>
                 </div>
 
                 {/* Header Info */}
-                <div className="py-4 md:py-6">
-                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                        <div className="flex-1">
-                            <div className="flex items-center gap-2 mb-2">
+                <div className="py-2.5 md:py-4">
+                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-2 md:gap-4">
+                        <div className="flex-1 min-w-0">
+                            <div className="flex items-center flex-wrap gap-1.5 mb-1">
                                 <div className="flex items-center gap-0.5">
-                                    {Array.from({ length: 4 }).map((_, i) => (
+                                    {Array.from({ length: starCount }).map((_, i) => (
                                         <Star key={i} className="w-3 h-3 text-yellow-500 fill-yellow-500" />
                                     ))}
                                 </div>
-                                <span className="bg-green-50 dark:bg-green-950/40 text-green-700 dark:text-green-300 text-[10px] font-bold px-1.5 py-0.5 rounded-sm border border-green-100 dark:border-green-900/50 flex items-center gap-1">
-                                    <span className="w-1.5 h-1.5 bg-green-600 rounded-full"></span>
+                                <span className="bg-green-50 dark:bg-green-950/40 text-green-700 dark:text-green-300 text-[10px] font-bold px-1.5 py-0.5 rounded-sm border border-green-100 dark:border-green-900/50 inline-flex items-center gap-1">
+                                    <span className="w-1.5 h-1.5 bg-green-600 rounded-full" />
                                     {t('hotelDetail.freeTaxiBadge')}
                                 </span>
                             </div>
-                            <h1 className="text-xl md:text-2xl font-bold text-brand-dark dark:text-foreground mb-1 leading-tight">
+                            <h1 className="text-lg sm:text-xl md:text-2xl font-bold text-brand-dark dark:text-foreground mb-0.5 leading-snug">
                                 {hotel.name}
                             </h1>
-                            <div className="flex items-center gap-1 text-sm text-gray-500 dark:text-slate-400">
-                                <MapPin className="w-4 h-4 text-brand-primary" />
-                                <span>{hotel.location}</span>
-                                <span className="text-gray-300 dark:text-slate-600 mx-1">–</span>
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs sm:text-sm text-gray-500 dark:text-slate-400">
+                                <span className="inline-flex items-center gap-1">
+                                    <MapPin className="w-3.5 h-3.5 text-brand-primary shrink-0" />
+                                    <span>{hotel.location}</span>
+                                </span>
+                                <span className="text-gray-300 dark:text-slate-600">·</span>
                                 <button
+                                    type="button"
                                     onClick={() => {
                                         router.push(detailMapHref);
                                     }}
@@ -131,19 +189,24 @@ export const HotelDetailHeader: React.FC<HotelDetailHeaderProps> = ({ hotel, act
                                 </button>
                             </div>
                             {(hotel.rating || hotel.reviews) && (
-                                <div className="mt-2 flex items-center gap-2">
-                                    <div className="w-7 h-7 bg-brand-dark text-white rounded-md flex items-center justify-center text-xs font-bold">
+                                <div className="mt-1.5 flex items-center gap-2">
+                                    <div className="w-6 h-6 sm:w-7 sm:h-7 bg-brand-dark text-white rounded-md flex items-center justify-center text-[11px] sm:text-xs font-bold">
                                         {Math.round(hotel.rating || 0)}
                                     </div>
-                                    <div className="text-sm">
+                                    <div className="text-xs sm:text-sm">
                                         <span className="font-bold text-brand-dark dark:text-foreground">{hotel.reviewWord || t('hotelDetail.reviewFallback')}</span>
-                                        {hotel.reviews ? <span className="text-gray-500 dark:text-slate-400"> · {t('hotelDetail.reviewsCount', { count: hotel.reviews })}</span> : null}
+                                        {hotel.reviews ? (
+                                            <span className="text-gray-500 dark:text-slate-400">
+                                                {' '}· {hotel.reviews === 1 ? '1 review' : t('hotelDetail.reviewsCount', { count: hotel.reviews })}
+                                            </span>
+                                        ) : null}
                                     </div>
                                 </div>
                             )}
                         </div>
 
-                        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+                        {/* Desktop action rail (mobile relies on compact top actions + sticky bottom Book CTA) */}
+                        <div className="hidden md:flex items-center gap-2 shrink-0">
                             <Popover
                                 isOpen={!!savedHotelId}
                                 onOpenChange={(open) => !open && setSavedHotelId(null)}
@@ -152,57 +215,62 @@ export const HotelDetailHeader: React.FC<HotelDetailHeaderProps> = ({ hotel, act
                                         variant="ghost"
                                         size="icon"
                                         onClick={handleHeartClick}
-                                        className={`rounded-full ${inTrip ? 'text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40' : 'text-brand-primary hover:bg-brand-primary/10'}`}
+                                        className={`h-9 w-9 rounded-full ${inTrip ? 'text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40' : 'text-brand-primary hover:bg-brand-primary/10'}`}
                                         aria-label={inTrip ? t('hotelDetail.ariaRemoveFromTrip') : t('hotelDetail.ariaAddToTrip')}
                                         title={inTrip ? t('hotelDetail.ariaRemoveFromTrip') : t('hotelDetail.ariaAddToTrip')}
                                     >
-                                        <Heart className={`w-5 h-5 ${inTrip ? 'fill-current' : ''}`} />
+                                        <Heart className={`w-4 h-4 sm:w-5 sm:h-5 ${inTrip ? 'fill-current' : ''}`} />
                                     </Button>
                                 }
                                 content={<SavedToTripPopover hotel={hotel} isOpen={!!savedHotelId} onClose={() => setSavedHotelId(null)} />}
                                 placement="bottom"
                                 align="right"
                             />
-                            <Button variant="ghost" size="icon" className="text-brand-primary hover:bg-brand-primary/10 rounded-full">
-                                <Share2 className="w-5 h-5" />
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={handleShare}
+                                className="h-9 w-9 text-brand-primary hover:bg-brand-primary/10 rounded-full"
+                                aria-label="Share property"
+                                title={copiedShare ? 'Link copied' : 'Share'}
+                            >
+                                {copiedShare ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4 sm:w-5 sm:h-5" />}
                             </Button>
-                            <Button onClick={() => onBook?.()} className="bg-brand-primary hover:bg-brand-primary/90 text-white font-bold px-6 sm:px-8 py-2.5 rounded-full shadow-lg shadow-brand-primary/20 transition-all hover:scale-105 active:scale-95 text-sm sm:text-base min-h-[44px]">
+                            <Button
+                                onClick={() => onBook?.()}
+                                className="bg-brand-primary hover:bg-brand-primary/90 text-white font-bold px-5 h-9 rounded-full shadow-sm transition-all active:scale-95 text-sm"
+                            >
                                 {t('hotelDetail.bookNow')}
                             </Button>
                         </div>
                     </div>
                 </div>
 
-                {/* Section jump nav  continuous page, not tab panels */}
-                <div className="relative pb-3">
-                    <div className="absolute left-0 top-0 bottom-0 w-6 bg-gradient-to-r from-white dark:from-slate-900 to-transparent z-10 pointer-events-none lg:hidden" />
-                    <div className="flex overflow-x-auto scrollbar-hide gap-2 py-1">
-                        {tabs.map((tab) => {
-                            const active = activeTab === tab.id;
-                            return (
-                                <button
-                                    key={tab.id}
-                                    type="button"
-                                    onClick={() => onTabChange(tab.id)}
-                                    className={`
-                                        snap-start shrink-0 inline-flex items-center gap-1.5
-                                        px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold
-                                        transition-colors whitespace-nowrap
-                                        ${active
-                                            ? 'bg-brand-primary text-white shadow-sm'
-                                            : 'bg-muted/70 text-muted-foreground hover:text-foreground hover:bg-muted'
-                                        }
-                                    `}
-                                >
-                                    <span className="hidden sm:inline opacity-90">
-                                        {getTabIcon(tab.icon)}
-                                    </span>
-                                    <span>{tab.label}</span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                    <div className="absolute right-0 top-0 bottom-0 w-6 bg-gradient-to-l from-white dark:from-slate-900 to-transparent z-10 pointer-events-none lg:hidden" />
+                {/* Desktop-only section jump links; hidden on mobile since page stacks continuously above/below */}
+                <div className="hidden md:flex items-center gap-1 border-t border-gray-100 dark:border-slate-800 pt-1">
+                    {tabs.map((tab) => {
+                        const active = activeTab === tab.id;
+                        return (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => onTabChange(tab.id)}
+                                className={`
+                                    inline-flex items-center gap-1.5 px-3.5 py-2 text-xs lg:text-sm font-semibold
+                                    border-b-2 transition-colors whitespace-nowrap
+                                    ${active
+                                        ? 'border-brand-primary text-brand-primary'
+                                        : 'border-transparent text-muted-foreground hover:text-foreground'
+                                    }
+                                `}
+                            >
+                                <span className="opacity-85">
+                                    {getTabIcon(tab.icon)}
+                                </span>
+                                <span>{tab.label}</span>
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
         </div>

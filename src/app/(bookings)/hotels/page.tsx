@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, Suspense, useMemo } from 'react';
+import Link from 'next/link';
+import { Map as MapIcon } from 'lucide-react';
 import { HotelSearchForm } from '@/components/hotels/hotel-search-form';
 import { HotelList } from '@/components/hotels/hotel-list';
 import { HotelFilters } from '@/components/hotels/hotel-filters';
@@ -16,6 +18,7 @@ import { Preloader } from '@/components/ui/preloader';
 import { AdContainer } from '@/components/ads/ad-container';
 import { HOTEL_ADS_LEFT, HOTEL_ADS_RIGHT } from '@/lib/ads/service-ads';
 import { DEFAULT_HOTEL_DESTINATION_QUERY } from '@/lib/hotel-search-location';
+import { buildHotelsMapHref } from '@/lib/hotel-map-url';
 
 function HotelsPageContent() {
     // Read initial params from URL synchronously to avoid an extra initial fetch
@@ -392,6 +395,32 @@ function HotelsPageContent() {
         }
     }, [searchParams.checkIn, searchParams.checkOut, searchParams.adults]);
 
+    const mapLinkParams = useMemo(
+        () => ({
+            query: destination,
+            destId: searchParams.destId,
+            destType: searchParams.destType,
+            checkIn: checkIn || undefined,
+            checkOut: checkOut || undefined,
+            adults: String(guests.adults),
+            children: String(guests.children),
+            rooms: String(guests.rooms),
+            sortOrder: filters.sortOrder,
+            minPrice: filters.minPrice,
+            maxPrice: filters.maxPrice,
+            minRating: filters.minRating,
+            stars: (filters.stars || []).join(','),
+            amenities: (filters.amenities || []).join(','),
+            hotelName: filters.hotelName || undefined,
+        }),
+        [destination, searchParams.destId, searchParams.destType, checkIn, checkOut, guests, filters],
+    );
+
+    const toolbarMapHref = useMemo(
+        () => buildHotelsMapHref(mapLinkParams, filters),
+        [mapLinkParams, filters],
+    );
+
     return (
         <AdContainer
             leftAds={HOTEL_ADS_LEFT}
@@ -441,7 +470,7 @@ function HotelsPageContent() {
 
                     {/* Mobile Filter Bar (Sort, Filter, Map)  hidden until a real search runs */}
                     {!isPickLocationMode && (
-                    <div className="mt-4">
+                    <div className="mt-2.5 sm:mt-4">
                         <HotelFilterBar
                             hotels={allHotels}
                             filters={filters}
@@ -449,28 +478,12 @@ function HotelsPageContent() {
                             checkIn={checkIn}
                             checkOut={checkOut}
                             destId={data?.destId}
-                            linkParams={{
-                                query: destination,
-                                destId: searchParams.destId,
-                                destType: searchParams.destType,
-                                checkIn: checkIn || undefined,
-                                checkOut: checkOut || undefined,
-                                adults: String(guests.adults),
-                                children: String(guests.children),
-                                rooms: String(guests.rooms),
-                                sortOrder: filters.sortOrder,
-                                minPrice: filters.minPrice,
-                                maxPrice: filters.maxPrice,
-                                minRating: filters.minRating,
-                                stars: (filters.stars || []).join(','),
-                                amenities: (filters.amenities || []).join(','),
-                                hotelName: filters.hotelName || undefined,
-                            }}
+                            linkParams={mapLinkParams}
                         />
                     </div>
                     )}
 
-                    <div className="flex flex-col lg:flex-row gap-5 lg:gap-6 mt-5">
+                    <div className="flex flex-col lg:flex-row gap-3.5 lg:gap-6 mt-3 sm:mt-5">
                         {/* Filters  comfortable width, sticky, scroll without visible scrollbar */}
                         {!isPickLocationMode && (
                         <aside className="hidden lg:block w-[280px] xl:w-[300px] shrink-0">
@@ -484,32 +497,16 @@ function HotelsPageContent() {
                                 checkIn={checkIn}
                                 checkOut={checkOut}
                                 destId={data?.destId}
-                                linkParams={{
-                                    query: destination,
-                                    destId: searchParams.destId,
-                                    destType: searchParams.destType,
-                                    checkIn: checkIn || undefined,
-                                    checkOut: checkOut || undefined,
-                                    adults: String(guests.adults),
-                                    children: String(guests.children),
-                                    rooms: String(guests.rooms),
-                                    sortOrder: filters.sortOrder,
-                                    minPrice: filters.minPrice,
-                                    maxPrice: filters.maxPrice,
-                                    minRating: filters.minRating,
-                                    stars: (filters.stars || []).join(','),
-                                    amenities: (filters.amenities || []).join(','),
-                                    hotelName: filters.hotelName || undefined,
-                                }}
+                                linkParams={mapLinkParams}
                             />
                             </div>
                         </aside>
                         )}
 
                         {/* Results Content  takes remaining width */}
-                        <div className={isPickLocationMode ? 'w-full space-y-5' : 'w-full min-w-0 flex-1 space-y-5'}>
+                        <div className={isPickLocationMode ? 'w-full space-y-4 sm:space-y-5' : 'w-full min-w-0 flex-1 space-y-3.5 sm:space-y-5'}>
                             <div className="listing-toolbar">
-                                <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+                                <h2 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight truncate">
                                     {isPickLocationMode
                                         ? 'Ready when you are'
                                         : `${searchParams.query || DEFAULT_HOTEL_DESTINATION_QUERY} – ${filters.hotelName
@@ -520,7 +517,7 @@ function HotelsPageContent() {
                                 </h2>
 
                                 {!isPickLocationMode && (
-                                <div className="flex flex-wrap gap-2">
+                                <div className="hidden md:flex flex-wrap items-center gap-2 shrink-0">
                                     {[
                                         { label: 'Lowest price', value: 'price' },
                                         { label: 'Stars & price', value: 'class_descending' },
@@ -529,8 +526,9 @@ function HotelsPageContent() {
                                         return (
                                             <button
                                                 key={tab.value}
+                                                type="button"
                                                 onClick={() => handleFilterChange({ ...filters, sortOrder: tab.value })}
-                                                className={`px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg border transition-all duration-200 min-h-[40px] ${isActive
+                                                className={`h-9 px-3 text-xs sm:text-sm font-semibold rounded-lg border transition-all duration-200 ${isActive
                                                     ? "bg-teal-600 border-teal-600 text-white shadow-sm"
                                                     : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-teal-500 hover:text-teal-700"
                                                     }`}
@@ -539,6 +537,13 @@ function HotelsPageContent() {
                                             </button>
                                         );
                                     })}
+                                    <Link
+                                        href={toolbarMapHref}
+                                        className="inline-flex items-center gap-1.5 h-9 px-3 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-teal-500 hover:text-teal-700 transition-colors"
+                                    >
+                                        <MapIcon className="w-3.5 h-3.5 text-teal-600" />
+                                        <span>Map</span>
+                                    </Link>
                                 </div>
                                 )}
                             </div>
@@ -559,12 +564,12 @@ function HotelsPageContent() {
 
                             {/* Load More Button with enhanced loading indicator */}
                             {!isPickLocationMode && hasNextPage && (
-                                <div className="flex justify-center mt-6">
+                                <div className="flex justify-center mt-5">
                                     <button
                                         onClick={() => !isLoadingMore && setPage(p => p + 1)}
                                         disabled={isLoadingMore}
                                         aria-busy={isLoadingMore}
-                                        className={`px-6 py-3 rounded-2xl transition-all duration-300 text-sm font-bold flex items-center gap-3 shadow-sm min-h-[48px] ${isLoadingMore
+                                        className={`h-10 px-5 rounded-xl transition-all duration-300 text-xs sm:text-sm font-bold flex items-center gap-2.5 shadow-sm ${isLoadingMore
                                             ? 'bg-gray-200 dark:bg-slate-700 text-gray-500 dark:text-slate-400 cursor-not-allowed'
                                             : 'bg-teal-600 text-white hover:bg-teal-700 hover:shadow-md active:scale-[0.99]'
                                             }`}

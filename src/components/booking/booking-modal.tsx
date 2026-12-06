@@ -3,14 +3,14 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { clsx } from 'clsx';
-import { X, ShoppingBag, Calendar as CalendarIcon } from 'lucide-react';
+import { X, Calendar as CalendarIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Receipt } from './receipt';
 import { PaymentForm } from './payment-form';
 import { motion, AnimatePresence } from 'framer-motion';
 import { formatCurrency } from '@/lib/currency';
-import { formatDateEnglishStr } from '@/lib/date-utils';
+import { formatDateEnglishStr, formatDateLocal, parseDateLocal } from '@/lib/date-utils';
 import { useTripStore } from '@/store/trip-store';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useForm } from 'react-hook-form';
@@ -19,17 +19,17 @@ import * as z from 'zod';
 import { Popover } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { toast } from 'sonner';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { consumeMatchedHotelDraft } from '@/lib/booking-draft-storage';
 import { useTranslations } from '@/components/providers/locale-provider';
 import type { PaymentSuccessResult } from '@/lib/payment-success';
 import {
     COUNTRY_PHONE_CONFIGS,
-    getCountryConfig,
     validateEmail,
     validatePhoneNumber,
     type CountryPhoneConfig,
 } from '@/lib/phone-validation';
+import { GuestPhoneField } from './guest-phone-field';
+import { parsePhoneToCountryAndNational } from '@/lib/guest-details-utils';
 import { CameraDocumentScanner } from './camera-document-scanner';
 import { acquireScannerIdToken } from '@/lib/scanner-auth';
 import {
@@ -427,10 +427,6 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
     // Country and national number UI state
     const [countryCode, setCountryCode] = useState<string>('ET');
-    const selectedCountry: CountryPhoneConfig = useMemo(
-        () => getCountryConfig(countryCode),
-        [countryCode],
-    );
     const [nationalNumber, setNationalNumber] = useState<string>('');
 
     const updatePhoneE164 = (cc: CountryPhoneConfig, nat: string) => {
@@ -468,23 +464,26 @@ export const BookingModal: React.FC<BookingModalProps> = ({
         const emailFromSummary = initialGuestEmail || extrasGuest?.email || '';
         const phoneFromSummary = initialGuestPhone || extrasGuest?.phone || '';
 
+        const resolvedPhone = phoneFromSummary || user?.phone || '';
+        const parsedPhone = parsePhoneToCountryAndNational(resolvedPhone, 'ET');
+        setCountryCode(parsedPhone.countryCode);
+        setNationalNumber(parsedPhone.nationalNumber);
+
         if (draft) {
             reset({
-                name: nameFromSummary,
-                email: emailFromSummary,
-                phone: phoneFromSummary,
+                name: nameFromSummary || user?.name?.trim() || '',
+                email: emailFromSummary || user?.email || '',
+                phone: parsedPhone.e164 || resolvedPhone,
                 checkIn: draft.checkIn || initialCheckIn,
                 checkOut: draft.checkOut || initialCheckOut,
             });
-            setCountryCode('ET');
-            setNationalNumber('');
             toast.success(t('bookingUi.toastDatesRestored'));
             return;
         }
         reset({
-            name: nameFromSummary,
+            name: nameFromSummary || user?.name?.trim() || '',
             email: emailFromSummary || user?.email || '',
-            phone: phoneFromSummary,
+            phone: parsedPhone.e164 || resolvedPhone,
             checkIn: initialCheckIn,
             checkOut: initialCheckOut,
         });
@@ -518,31 +517,23 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
     // Signed-in bookings always use the account email (confirmations + fraud prevention)
     useEffect(() => {
-        if (!isOpen || !user?.email) return;
-        setValue('email', user.email, { shouldValidate: true });
-    }, [isOpen, user?.email, setValue]);
+        if (!isOpen || !user) return;
+        if (user.email) {
+            setValue('email', user.email, { shouldValidate: true });
+        }
+        if (user.name?.trim()) {
+            setValue('name', user.name.trim(), { shouldValidate: true });
+        }
+        if (user.phone?.trim() && !nationalNumber.trim()) {
+            const parsed = parsePhoneToCountryAndNational(user.phone, 'ET');
+            setCountryCode(parsed.countryCode);
+            setNationalNumber(parsed.nationalNumber);
+            if (parsed.e164) setValue('phone', parsed.e164, { shouldValidate: true });
+        }
+    }, [isOpen, user, setValue, nationalNumber]);
 
     const resolveBookingEmail = (data: BookingFormData) =>
         user?.email?.trim() ? user.email.trim() : data.email;
-
-    const handleAddToTrip = (data: BookingFormData) => {
-        const email = resolveBookingEmail(data);
-        addToTrip({
-            type,
-            price,
-            details: {
-                serviceName,
-                customerName: data.name,
-                email,
-                phone: data.phone,
-                checkIn: data.checkIn,
-                checkOut: data.checkOut,
-            },
-        });
-        onClose();
-        reset();
-        toast.success(t('bookingUi.toastAddedToTrip'));
-    };
 
     const handleFormSubmit = (data: BookingFormData) => {
         // Detailed country and carrier validation
@@ -703,7 +694,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                                 <div className="bg-brand-gray p-5 rounded-2xl border border-gray-100">
                                     <h3 className="font-bold text-brand-dark text-lg mb-1">{serviceName}</h3>
                                     <p className="text-brand-primary font-extrabold text-2xl">
-                                        {formatCurrency(price)}{' '}
+                                        {formatCurrency(price, currencyCode || 'ETB')}{' '}
                                         <span className="text-gray-500 font-medium text-sm">{t('bookingUi.unitSuffix')}</span>
                                     </p>
                                 </div>
@@ -735,6 +726,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                                 <Input
                                     id="name"
                                     label={t('bookingUi.fullName')}
+                                    autoComplete="name"
                                     {...register('name')}
                                     error={errors.name?.message}
                                 />
@@ -742,6 +734,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                                     id="email"
                                     label={t('bookingUi.emailAddress')}
                                     type="email"
+                                    inputMode="email"
+                                    autoComplete="email"
                                     readOnly={!!user?.email}
                                     title={user?.email ? t('bookingUi.emailReadonlyTitle') : undefined}
                                     className={user?.email ? 'bg-gray-50 text-gray-800 cursor-not-allowed' : undefined}
@@ -753,68 +747,17 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                                         {t('bookingUi.emailLockedHint')}
                                     </p>
                                 )}
-                                {/* Country selector + phone input */}
-                                <div>
-                                    <div className="flex items-center justify-between mb-1.5 ml-1">
-                                        <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider">
-                                            {t('bookingUi.phoneNumber')}
-                                        </label>
-                                        {countryCode === 'ET' && nationalNumber.trim() ? (() => {
-                                            const check = validatePhoneNumber(nationalNumber, 'ET');
-                                            return check.carrier ? (
-                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
-                                                    {check.carrier}
-                                                </span>
-                                            ) : null;
-                                        })() : null}
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                        <div className="col-span-1">
-                                            <Select value={countryCode} onValueChange={(v) => {
-                                                setCountryCode(v);
-                                                updatePhoneE164(COUNTRIES.find(c => c.code === v) || selectedCountry, nationalNumber);
-                                            }}>
-                                                <SelectTrigger className="w-full text-xs h-11">
-                                                    <span className="flex items-center gap-2">
-                                                        <span>{selectedCountry.flag}</span>
-                                                        <span className="font-bold">{selectedCountry.dial}</span>
-                                                    </span>
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {COUNTRIES.map(c => (
-                                                        <SelectItem key={c.code} value={c.code}>
-                                                            <span className="flex items-center gap-2 text-sm">
-                                                                <span>{c.flag}</span>
-                                                                <span className="w-6 inline-block font-medium">{c.dial}</span>
-                                                                <span className="text-gray-700">{c.name}</span>
-                                                            </span>
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                        <div className="col-span-1 sm:col-span-2">
-                                            <Input
-                                                id="phone"
-                                                label={undefined as any}
-                                                type="tel"
-                                                placeholder={selectedCountry.placeholder}
-                                                value={nationalNumber}
-                                                onChange={(e) => {
-                                                    const v = e.target.value;
-                                                    setNationalNumber(v);
-                                                    updatePhoneE164(selectedCountry, v);
-                                                }}
-                                                error={errors.phone?.message}
-                                            />
-                                        </div>
-                                    </div>
-                                    {countryCode === 'ET' && !errors.phone && (
-                                        <p className="text-[11px] text-gray-500 mt-1 ml-1">
-                                            Ethio telecom: <strong>9...</strong> · Safaricom: <strong>7...</strong> (9 digits)
-                                        </p>
-                                    )}
-                                </div>
+                                <GuestPhoneField
+                                    countryCode={countryCode}
+                                    nationalNumber={nationalNumber}
+                                    label={t('bookingUi.phoneNumber')}
+                                    error={errors.phone?.message}
+                                    onChange={({ countryCode: nextCc, nationalNumber: nextNat, e164 }) => {
+                                        setCountryCode(nextCc);
+                                        setNationalNumber(nextNat);
+                                        setValue('phone', e164, { shouldValidate: true });
+                                    }}
+                                />
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     <Popover
                                         trigger={
@@ -828,8 +771,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                                         }
                                         content={
                                             <Calendar
-                                                selected={selectedCheckIn ? new Date(selectedCheckIn) : undefined}
-                                                onSelect={(date) => setValue('checkIn', date.toISOString().split('T')[0], { shouldValidate: true })}
+                                                selected={selectedCheckIn ? parseDateLocal(selectedCheckIn) : undefined}
+                                                onSelect={(date) => setValue('checkIn', formatDateLocal(date), { shouldValidate: true })}
                                                 minDate={new Date()}
                                             />
                                         }
@@ -850,9 +793,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                                         }
                                         content={
                                             <Calendar
-                                                selected={selectedCheckOut ? new Date(selectedCheckOut) : undefined}
-                                                onSelect={(date) => setValue('checkOut', date.toISOString().split('T')[0], { shouldValidate: true })}
-                                                minDate={selectedCheckIn ? new Date(new Date(selectedCheckIn).getTime() + 86400000) : new Date()}
+                                                selected={selectedCheckOut ? parseDateLocal(selectedCheckOut) : undefined}
+                                                onSelect={(date) => setValue('checkOut', formatDateLocal(date), { shouldValidate: true })}
+                                                minDate={selectedCheckIn ? new Date(parseDateLocal(selectedCheckIn).getTime() + 86400000) : new Date()}
                                             />
                                         }
                                     />
@@ -861,16 +804,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                                     )}
                                 </div>
 
-                                <div className="flex flex-col sm:flex-row gap-3 pt-4">
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        onClick={handleSubmit(handleAddToTrip)}
-                                        className="w-full sm:flex-1"
-                                    >
-                                        <ShoppingBag className="w-4 h-4 mr-2" /> {t('bookingUi.addToTrip')}
-                                    </Button>
-                                    <Button type="submit" className="w-full sm:flex-1">
+                                <div className="pt-2">
+                                    <Button type="submit" className="w-full h-11 font-bold text-sm sm:text-base rounded-xl">
                                         {t('bookingUi.bookNow')}
                                     </Button>
                                 </div>

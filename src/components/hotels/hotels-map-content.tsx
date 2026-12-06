@@ -5,7 +5,7 @@ import nextDynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, MapPinOff, RefreshCw, Loader2 } from "lucide-react";
+import { ArrowLeft, List, Loader2, Map as MapIcon, MapPinOff, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { PriceMarker, Hotel, HotelFilters as HotelFiltersType } from "@/types";
 import { queryKeys } from "@/lib/react-query";
 const LeafletMap = nextDynamic(() => import("@/components/map/leaflet-map").then((m) => m.LeafletMap), {
@@ -96,6 +96,23 @@ export function HotelsMapContent() {
 
     const [hoveredId, setHoveredId] = useState<string | undefined>(undefined);
     const [viewMode, setViewMode] = useState<"list" | "map">("list");
+    const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
+
+    useEffect(() => {
+        if (!isMobileFilterOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setIsMobileFilterOpen(false);
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, [isMobileFilterOpen]);
+
+    const activeFilterCount =
+        (filters.stars?.length || 0) +
+        (filters.minRating ? 1 : 0) +
+        (filters.minPrice ? 1 : 0) +
+        (filters.maxPrice ? 1 : 0) +
+        (filters.hotelName ? 1 : 0);
 
     // URL is source of truth when query string changes (e.g. another hotel from detail)
     useEffect(() => {
@@ -257,35 +274,90 @@ export function HotelsMapContent() {
     const listFooter = (
         <>
             {isFetchingNextPage && (
-                <div className="flex justify-center py-6 text-brand-primary gap-2 items-center text-sm font-semibold">
-                    <Loader2 className="w-5 h-5 animate-spin" />
+                <div className="flex justify-center py-4 text-brand-primary gap-2 items-center text-xs font-semibold">
+                    <Loader2 className="w-4 h-4 animate-spin" />
                     Loading more hotels…
                 </div>
             )}
             {hasNextPage && !isFetchingNextPage && (
-                <div className="flex justify-center py-6">
+                <div className="flex justify-center py-4">
                     <Button
                         variant="outline"
                         onClick={handleLoadMore}
-                        className="rounded-2xl px-10 py-3 border-brand-primary text-brand-primary hover:bg-brand-primary hover:text-white transition-all duration-300 font-bold min-h-[48px]"
+                        className="rounded-xl px-5 h-9 border-brand-primary text-brand-primary hover:bg-brand-primary hover:text-white transition-all duration-200 font-bold text-xs"
                     >
                         Load more results
                     </Button>
                 </div>
             )}
             {!hasNextPage && hotels.length > 0 && (
-                <p className="text-center text-xs text-gray-400 dark:text-slate-500 py-4">All hotels loaded for this search</p>
+                <p className="text-center text-xs text-gray-400 dark:text-slate-500 py-3">All hotels loaded for this search</p>
             )}
         </>
     );
 
+    const closeMapUrl = buildHotelsListUrlAfterClosingMap(new URLSearchParams(params.toString()));
+
     return (
-        <div className="h-[calc(100vh-64px)] mt-16 overflow-hidden bg-brand-gray/30 dark:bg-background relative">
-            <div className="flex h-full flex-col xl:flex-row">
-                <div
-                    className={`flex-1 min-w-0 h-full flex flex-col xl:flex-row transition-all duration-300 ${viewMode === "map" ? "hidden xl:flex" : "flex"}`}
+        <div className="h-[calc(100dvh-64px)] mt-16 overflow-hidden bg-brand-gray/30 dark:bg-background relative flex flex-col lg:flex-row">
+            {/* Compact mobile top bar — never overlaps map zoom controls */}
+            <header className="lg:hidden shrink-0 px-3 py-2 bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-700 flex items-center justify-between gap-2 z-20">
+                <button
+                    type="button"
+                    onClick={() => router.push(closeMapUrl)}
+                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-border bg-background text-xs font-semibold text-foreground hover:bg-muted shrink-0"
+                    title="Back to hotels list"
                 >
-                    <div className="hidden xl:block xl:w-64 xl:shrink-0 xl:border-r xl:border-gray-100 dark:xl:border-slate-700 xl:bg-white dark:xl:bg-slate-900 xl:overflow-y-auto xl:scrollbar-hide">
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>List</span>
+                </button>
+
+                <div className="min-w-0 flex-1 px-1">
+                    <p className="text-xs font-bold text-foreground leading-tight truncate">
+                        Hotels on map
+                    </p>
+                    <p className="text-[10.5px] text-muted-foreground truncate">
+                        {markers.length} pinned
+                        {totalCount != null ? ` · ${totalCount} total` : ""}
+                        {hotelsWithoutCoords > 0 ? ` · ${hotelsWithoutCoords} unmapped` : ""}
+                    </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                        type="button"
+                        onClick={() => setIsMobileFilterOpen(true)}
+                        className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors ${
+                            activeFilterCount > 0
+                                ? "border-teal-500/70 bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300"
+                                : "border-border bg-background text-foreground hover:bg-muted"
+                        }`}
+                    >
+                        <SlidersHorizontal className="w-3.5 h-3.5 text-brand-primary shrink-0" />
+                        <span>Filters</span>
+                        {activeFilterCount > 0 ? (
+                            <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-brand-primary text-white text-[10px] font-bold">
+                                {activeFilterCount}
+                            </span>
+                        ) : null}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => queryClient.invalidateQueries({ queryKey: queryKeys.hotels.all })}
+                        disabled={isRefetching || listInitialLoading}
+                        aria-label="Refresh map results"
+                        className="h-8 w-8 rounded-lg border border-border bg-background grid place-items-center text-foreground hover:bg-muted disabled:opacity-50"
+                    >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isRefetching ? "animate-spin" : ""}`} />
+                    </button>
+                </div>
+            </header>
+
+            <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+                <div
+                    className={`flex-1 min-w-0 h-full flex flex-col lg:flex-row transition-opacity duration-200 ${viewMode === "map" ? "hidden lg:flex" : "flex animate-panel-reveal lg:animate-none"}`}
+                >
+                    <div className="hidden lg:block lg:w-64 lg:shrink-0 lg:border-r lg:border-gray-100 dark:lg:border-slate-700 lg:bg-white dark:lg:bg-slate-900 lg:overflow-y-auto lg:scrollbar-hide">
                         <div className="p-4 border-b border-gray-100 dark:border-slate-700">
                             <h2 className="text-sm font-bold text-brand-dark dark:text-foreground">Filter</h2>
                         </div>
@@ -299,22 +371,22 @@ export function HotelsMapContent() {
                         />
                     </div>
 
-                    <div className="flex-1 min-w-0 flex flex-col border-r border-gray-100 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
-                        <div className="p-4 md:p-6 border-b border-gray-100 dark:border-slate-700 shrink-0 space-y-2">
+                    <div className="flex-1 min-w-0 flex flex-col lg:border-r border-gray-100 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                        <div className="hidden lg:block p-4 border-b border-gray-100 dark:border-slate-700 shrink-0 space-y-1.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <h1 className="text-xl font-bold text-brand-dark dark:text-foreground">Hotels on map</h1>
+                                <h1 className="text-lg font-bold text-brand-dark dark:text-foreground">Hotels on map</h1>
                                 <Button
                                     variant="outline"
                                     size="sm"
                                     onClick={() => queryClient.invalidateQueries({ queryKey: queryKeys.hotels.all })}
                                     disabled={isRefetching || listInitialLoading}
-                                    className="shrink-0 rounded-lg gap-1.5"
+                                    className="h-8 px-2.5 shrink-0 rounded-lg gap-1.5 text-xs"
                                 >
-                                    <RefreshCw className={`w-4 h-4 ${isRefetching ? "animate-spin" : ""}`} />
+                                    <RefreshCw className={`w-3.5 h-3.5 ${isRefetching ? "animate-spin" : ""}`} />
                                     Refresh
                                 </Button>
                             </div>
-                            <p className="text-sm text-gray-500 dark:text-slate-400">
+                            <p className="text-xs text-gray-500 dark:text-slate-400">
                                 {markers.length} on map
                                 {totalCount != null ? ` · ${totalCount} total` : ""}
                                 {hotelsWithoutCoords > 0 && (
@@ -324,25 +396,9 @@ export function HotelsMapContent() {
                                     </span>
                                 )}
                             </p>
-                            {hotelsWithoutCoords > 0 && (
-                                <div className="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-100 dark:border-amber-900/50 rounded-lg px-3 py-2">
-                                    <MapPinOff className="w-4 h-4 shrink-0" />
-                                    <span>Some hotels lack map pins from the provider.</span>
-                                </div>
-                            )}
                         </div>
                         <div className="grow overflow-y-auto scrollbar-hide">
-                            <div className="xl:hidden border-b border-gray-100 dark:border-slate-700">
-                                <HotelFilters
-                                    showMapPreview={false}
-                                    hotels={hotels}
-                                    filters={filters}
-                                    onFilterChange={handleFilterChange}
-                                    checkIn={checkIn}
-                                    checkOut={checkOut}
-                                />
-                            </div>
-                            <div className="p-4 md:p-6 bg-brand-gray/20 dark:bg-slate-950/40">
+                            <div className="p-3 sm:p-4 lg:p-5 pb-16 lg:pb-6 bg-brand-gray/20 dark:bg-slate-950/40">
                                 <HotelList
                                     hotels={displayHotels}
                                     isLoading={listInitialLoading}
@@ -360,7 +416,7 @@ export function HotelsMapContent() {
                 </div>
 
                 <div
-                    className={`flex-1 min-w-0 h-full relative bg-brand-gray/20 dark:bg-slate-950/40 p-0 xl:p-6 transition-all duration-300 ${viewMode === "list" ? "hidden xl:block" : "block"}`}
+                    className={`flex-1 min-w-0 min-h-0 h-full relative bg-brand-gray/20 dark:bg-slate-950/40 p-0 lg:p-5 transition-opacity duration-200 ${viewMode === "list" ? "hidden lg:block" : "block animate-panel-reveal lg:animate-none"}`}
                 >
                     <div className="w-full h-full lg:rounded-2xl overflow-hidden shadow-inner border-0 lg:border border-gray-200 dark:lg:border-slate-700 relative">
                         <LeafletMap
@@ -374,37 +430,33 @@ export function HotelsMapContent() {
                             className="w-full h-full"
                         />
 
-                        {/* Back / Close Button - visible on mobile and desktop */}
+                        {/* Desktop close button — mobile uses compact top header to avoid overlap */}
                         <button
-                            onClick={() => {
-                                router.push(buildHotelsListUrlAfterClosingMap(new URLSearchParams(params.toString())));
-                            }}
-                            className="absolute top-4 left-4 right-auto lg:left-auto lg:right-4 z-[1000] bg-white dark:bg-slate-900 text-brand-dark dark:text-foreground p-2.5 rounded-full shadow-lg hover:bg-gray-100 dark:hover:bg-slate-800 transition-all border border-gray-200 dark:border-slate-700 flex items-center gap-2"
+                            type="button"
+                            onClick={() => router.push(closeMapUrl)}
+                            className="hidden lg:inline-flex items-center gap-1.5 absolute top-3.5 right-3.5 z-[1000] bg-white/95 dark:bg-slate-900/95 text-brand-dark dark:text-foreground h-8 px-3 rounded-full shadow-md hover:bg-gray-100 dark:hover:bg-slate-800 transition-all border border-gray-200 dark:border-slate-700 text-xs font-semibold"
                             title="Back to hotels list"
                         >
-                            <ArrowLeft className="w-5 h-5 lg:hidden" />
-                            <span className="text-sm font-semibold lg:hidden">Back</span>
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="hidden lg:block">
-                                <line x1="18" y1="6" x2="6" y2="18"></line>
-                                <line x1="6" y1="6" x2="18" y2="18"></line>
-                            </svg>
+                            <X className="w-4 h-4" />
+                            <span>Close map</span>
                         </button>
 
                         {hotels.length > 0 && markers.length === 0 && (
                             <div className="absolute inset-0 flex items-center justify-center bg-white/90 dark:bg-slate-900/95 z-[500] rounded-2xl">
                                 <div className="text-center px-6 py-8 max-w-sm">
-                                    <MapPinOff className="w-12 h-12 text-amber-500 mx-auto mb-3" />
-                                    <p className="font-bold text-brand-dark dark:text-foreground mb-1">No location data</p>
-                                    <p className="text-sm text-gray-500 dark:text-slate-400 mb-4">
+                                    <MapPinOff className="w-10 h-10 text-amber-500 mx-auto mb-2.5" />
+                                    <p className="font-bold text-sm text-brand-dark dark:text-foreground mb-1">No location data</p>
+                                    <p className="text-xs text-gray-500 dark:text-slate-400 mb-4">
                                         None of these hotels have coordinates yet.
                                     </p>
                                     <Button
                                         variant="outline"
+                                        size="sm"
                                         onClick={() => queryClient.invalidateQueries({ queryKey: queryKeys.hotels.all })}
                                         disabled={isRefetching}
-                                        className="rounded-lg gap-2"
+                                        className="rounded-xl h-8 px-3 text-xs gap-1.5"
                                     >
-                                        <RefreshCw className={`w-4 h-4 ${isRefetching ? "animate-spin" : ""}`} />
+                                        <RefreshCw className={`w-3.5 h-3.5 ${isRefetching ? "animate-spin" : ""}`} />
                                         Refresh
                                     </Button>
                                 </div>
@@ -414,55 +466,87 @@ export function HotelsMapContent() {
                 </div>
             </div>
 
-            <div className="lg:hidden fixed bottom-8 left-1/2 -translate-x-1/2 z-[1001]">
+            {/* Compact thumb-zone view switch on mobile */}
+            <div className="lg:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-[1001]">
                 <Button
+                    size="sm"
                     onClick={() => setViewMode(viewMode === "list" ? "map" : "list")}
-                    className="rounded-2xl shadow-2xl px-6 py-4 bg-brand-primary text-white hover:bg-brand-primary/90 flex items-center gap-2 border-2 border-white/20 backdrop-blur-sm min-h-[48px]"
+                    className="h-9 px-4 rounded-full shadow-lg bg-brand-primary text-white hover:bg-brand-primary/90 inline-flex items-center gap-1.5 border border-white/20 backdrop-blur-xs text-xs font-bold"
                 >
                     {viewMode === "list" ? (
                         <>
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                width="20"
-                                height="20"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            >
-                                <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
-                                <line x1="8" y1="2" x2="8" y2="18"></line>
-                                <line x1="16" y1="6" x2="16" y2="22"></line>
-                            </svg>
-                            Show map
+                            <MapIcon className="w-3.5 h-3.5" />
+                            <span>Show map</span>
                         </>
                     ) : (
                         <>
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                width="20"
-                                height="20"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            >
-                                <line x1="8" y1="6" x2="21" y2="6"></line>
-                                <line x1="8" y1="12" x2="21" y2="12"></line>
-                                <line x1="8" y1="18" x2="21" y2="18"></line>
-                                <line x1="3" y1="6" x2="3.01" y2="6"></line>
-                                <line x1="3" y1="12" x2="3.01" y2="12"></line>
-                                <line x1="3" y1="18" x2="3.01" y2="18"></line>
-                            </svg>
-                            Show list
+                            <List className="w-3.5 h-3.5" />
+                            <span>Show list</span>
                         </>
                     )}
                 </Button>
             </div>
+
+            {/* Mobile Filter Bottom Sheet — keeps hotel cards visible immediately on open */}
+            {isMobileFilterOpen && (
+                <div
+                    className="lg:hidden fixed inset-0 z-[10020] bg-black/50 backdrop-blur-xs flex items-end animate-backdrop-in"
+                    onClick={() => setIsMobileFilterOpen(false)}
+                >
+                    <div
+                        className="bg-white dark:bg-slate-900 w-full max-h-[85dvh] rounded-t-2xl shadow-2xl border-t border-gray-100 dark:border-slate-700 animate-sheet-up flex flex-col overflow-hidden"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="shrink-0 px-4 pt-2.5 pb-3 border-b border-gray-100 dark:border-slate-800">
+                            <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mb-2.5" />
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <SlidersHorizontal className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                                    <h3 className="text-sm font-bold text-foreground">Filter map results</h3>
+                                    {activeFilterCount > 0 ? (
+                                        <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-teal-600 text-white text-[10px] font-bold">
+                                            {activeFilterCount}
+                                        </span>
+                                    ) : null}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsMobileFilterOpen(false)}
+                                    aria-label="Close filters"
+                                    className="h-8 w-8 rounded-full hover:bg-muted grid place-items-center text-muted-foreground transition-colors"
+                                >
+                                    <X className="w-4 h-4" />
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-1 scrollbar-hide">
+                            <HotelFilters
+                                embedded
+                                showMapPreview={false}
+                                hotels={hotels}
+                                filters={filters}
+                                onFilterChange={handleFilterChange}
+                                checkIn={checkIn}
+                                checkOut={checkOut}
+                            />
+                        </div>
+
+                        <div
+                            className="shrink-0 px-4 pt-2.5 pb-3 bg-white dark:bg-slate-900 border-t border-border"
+                            style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
+                        >
+                            <Button
+                                type="button"
+                                onClick={() => setIsMobileFilterOpen(false)}
+                                className="w-full h-10 rounded-xl bg-brand-primary hover:bg-brand-primary/90 text-white text-xs font-bold shadow-sm"
+                            >
+                                Show {displayHotels.length} hotel{displayHotels.length === 1 ? "" : "s"}
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

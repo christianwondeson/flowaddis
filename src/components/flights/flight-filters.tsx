@@ -47,9 +47,9 @@ export function FlightFilters({
     const { t } = useTranslations();
 
     return (
-        <div className="space-y-4">
-            <Card className="listing-panel p-4 sm:p-5">
-                <div className="flex items-center justify-between mb-4">
+        <div className="space-y-3 sm:space-y-4">
+            <Card className="listing-panel p-3 sm:p-4 lg:p-5">
+                <div className="flex items-center justify-between mb-3">
                     <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base">
                         {t('flightSearch.filtersTitle')}
                     </h3>
@@ -63,7 +63,7 @@ export function FlightFilters({
                 </div>
 
                 {/* Stops Filter */}
-                <div className="space-y-3 mb-6">
+                <div className="space-y-2 mb-4 sm:mb-6">
                     <h4 className="text-xs font-bold text-gray-700 dark:text-slate-300 uppercase tracking-wider">
                         {t('flightSearch.stopsTitle')}
                     </h4>
@@ -115,7 +115,7 @@ export function FlightFilters({
 
             {/* Airlines Filter — lives inside the same sticky desktop wrapper so both stick together */}
             {airlines.length > 0 && (
-                <Card className="listing-panel p-4 sm:p-5">
+                <Card className="listing-panel p-3 sm:p-4 lg:p-5">
                     <div className="space-y-3">
                         <div className="flex items-center justify-between">
                             <h4 className="text-xs font-bold text-gray-700 dark:text-slate-300 uppercase tracking-wider">

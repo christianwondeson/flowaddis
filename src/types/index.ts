@@ -6,6 +6,7 @@ export interface Hotel {
     reviews?: number;
     reviewWord?: string;
     price: number;
+    currency?: string;
     originalPrice?: number;
     discountPercentage?: number;
     badges?: string[];

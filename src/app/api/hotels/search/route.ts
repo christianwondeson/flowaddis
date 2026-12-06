@@ -98,7 +98,15 @@ export async function GET(request: Request) {
         inventorySourceFilter === 'bookaddis_direct' ||
         inventorySourceFilter === 'pms_synced'
     ) {
-        const hotels = await fetchBookaddisInventory(inventorySourceFilter);
+        const rawHotels = await fetchBookaddisInventory(inventorySourceFilter);
+        const etbPerUsd = rawHotels.some(
+            (h: any) => String(h?.currency || '').toUpperCase() === 'USD',
+        )
+            ? await fetchEtbPerUsd()
+            : undefined;
+        const hotels = etbPerUsd
+            ? rawHotels.map((h: any) => convertRapidApiHotelToEtb(h, etbPerUsd))
+            : rawHotels;
         return NextResponse.json({
             hotels,
             total: hotels.length,
@@ -573,8 +581,16 @@ export async function GET(request: Request) {
         }
         // RapidAPI auth/quota failures (e.g. code 1008) must not hide BookAddis direct hotels.
         try {
-            const directHotels = await fetchBookaddisInventory(null);
-            if (directHotels.length > 0) {
+            const rawDirect = await fetchBookaddisInventory(null);
+            if (rawDirect.length > 0) {
+                const etbPerUsd = rawDirect.some(
+                    (h: any) => String(h?.currency || '').toUpperCase() === 'USD',
+                )
+                    ? await fetchEtbPerUsd()
+                    : undefined;
+                const directHotels = etbPerUsd
+                    ? rawDirect.map((h: any) => convertRapidApiHotelToEtb(h, etbPerUsd))
+                    : rawDirect;
                 return NextResponse.json({
                     hotels: directHotels,
                     total: directHotels.length,

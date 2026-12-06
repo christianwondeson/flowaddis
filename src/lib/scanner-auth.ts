@@ -13,13 +13,13 @@ export async function acquireScannerIdToken(
     if (auth?.currentUser) {
       return await auth.currentUser.getIdToken(true);
     }
-    const { ensureCheckoutIdToken } = await import('@/lib/guest-checkout-auth');
+    const { ensureScannerGuestIdToken } = await import('@/lib/guest-checkout-auth');
     const hasEmail = Boolean(contact?.email?.includes('@'));
     const hasPhone =
       Boolean(contact?.phone) &&
       (contact?.phone?.replace(/\D/g, '').length ?? 0) >= 8;
 
-    return await ensureCheckoutIdToken(
+    return await ensureScannerGuestIdToken(
       hasEmail && hasPhone
         ? {
             email: contact!.email!,

@@ -1,7 +1,13 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Star, MessageSquare, BadgeCheck } from 'lucide-react';
+import {
+    Star,
+    MessageSquare,
+    BadgeCheck,
+    ChevronDown,
+    ChevronUp,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/auth-provider';
 import { auth } from '@/lib/firebase';
@@ -49,9 +55,13 @@ export const HotelDetailReviews: React.FC<HotelDetailReviewsProps> = ({
     const [cons, setCons] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [localReviews, setLocalReviews] = useState(reviews);
+    const INITIAL_VISIBLE_REVIEWS = 4;
+    const REVIEWS_PAGE_SIZE = 4;
+    const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_REVIEWS);
 
     useEffect(() => {
         setLocalReviews(reviews);
+        setVisibleCount(INITIAL_VISIBLE_REVIEWS);
     }, [reviews]);
 
     useEffect(() => {
@@ -285,8 +295,15 @@ export const HotelDetailReviews: React.FC<HotelDetailReviewsProps> = ({
                     </p>
                 </div>
             ) : (
-                <div className="space-y-6">
-                    {localReviews.map((review) => (
+                (() => {
+                    const visibleReviews = localReviews.slice(0, visibleCount);
+                    const remainingReviews = Math.max(
+                        0,
+                        localReviews.length - visibleReviews.length,
+                    );
+                    return (
+                        <div className="space-y-6">
+                            {visibleReviews.map((review) => (
                         <div
                             key={review.review_id}
                             className="p-6 border border-border rounded-2xl hover:border-brand-primary/20 hover:shadow-sm transition-all duration-300 bg-card"
@@ -361,7 +378,48 @@ export const HotelDetailReviews: React.FC<HotelDetailReviewsProps> = ({
                             </div>
                         </div>
                     ))}
-                </div>
+                            {localReviews.length > INITIAL_VISIBLE_REVIEWS ? (
+                                <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                                    {remainingReviews > 0 ? (
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={() =>
+                                                setVisibleCount((prev) =>
+                                                    Math.min(
+                                                        localReviews.length,
+                                                        prev +
+                                                            REVIEWS_PAGE_SIZE,
+                                                    ),
+                                                )
+                                            }
+                                            className="rounded-xl px-5 font-semibold"
+                                        >
+                                            <ChevronDown className="w-4 h-4 mr-1.5" />
+                                            Show more reviews (
+                                            {remainingReviews} remaining)
+                                        </Button>
+                                    ) : null}
+                                    {visibleCount > INITIAL_VISIBLE_REVIEWS ? (
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            onClick={() =>
+                                                setVisibleCount(
+                                                    INITIAL_VISIBLE_REVIEWS,
+                                                )
+                                            }
+                                            className="rounded-xl px-4 text-muted-foreground hover:text-foreground font-semibold"
+                                        >
+                                            <ChevronUp className="w-4 h-4 mr-1.5" />
+                                            Show less
+                                        </Button>
+                                    ) : null}
+                                </div>
+                            ) : null}
+                        </div>
+                    );
+                })()
             )}
         </div>
     );

@@ -53,28 +53,64 @@ export const HotelDetailGallery: React.FC<HotelDetailGalleryProps> = ({
 
     const [current, setCurrent] = useState(0);
     const [lightbox, setLightbox] = useState(false);
+    const [isPaused, setIsPaused] = useState(false);
     const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
     const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain');
     const [showThumbnails, setShowThumbnails] = useState(true);
     const total = safeImages.length;
+    const activeIndex = current >= total ? 0 : current;
     const lightboxContainerRef = useRef<HTMLDivElement>(null);
+
+    const prev = useCallback(() => setCurrent((c) => (c - 1 + safeImages.length) % safeImages.length), [safeImages.length]);
+    const next = useCallback(() => setCurrent((c) => (c + 1) % safeImages.length), [safeImages.length]);
+
+    // Auto-advance the gallery slider over time; pause during interaction or fullscreen lightbox
+    useEffect(() => {
+        if (loading || total <= 1 || lightbox || isPaused) return;
+        const timer = window.setInterval(() => {
+            setCurrent((c) => (c + 1) % total);
+        }, 4200);
+        return () => window.clearInterval(timer);
+    }, [loading, total, lightbox, isPaused]);
+
+    const handleImageError = useCallback(
+        (e: React.SyntheticEvent<HTMLImageElement>, originalSrc: string) => {
+            const img = e.currentTarget;
+            if (img.dataset.retried !== '1' && originalSrc !== PLACEHOLDER_IMG) {
+                img.dataset.retried = '1';
+                setTimeout(() => {
+                    if (img.isConnected) {
+                        const sep = originalSrc.includes('?') ? '&' : '?';
+                        img.src = `${originalSrc}${sep}_r=1`;
+                    }
+                }, 400);
+                return;
+            }
+            if (img.src !== PLACEHOLDER_IMG) {
+                img.src = PLACEHOLDER_IMG;
+            }
+        },
+        [PLACEHOLDER_IMG],
+    );
 
     const touchStartX = useRef<number | null>(null);
     const handleTouchStart = (e: React.TouchEvent) => {
+        setIsPaused(true);
         touchStartX.current = e.touches[0].clientX;
     };
     const handleTouchEnd = (e: React.TouchEvent) => {
-        if (touchStartX.current == null) return;
+        if (touchStartX.current == null) {
+            setIsPaused(false);
+            return;
+        }
         const dx = e.changedTouches[0].clientX - touchStartX.current;
         if (Math.abs(dx) > 30) {
             if (dx < 0) next();
             else prev();
         }
         touchStartX.current = null;
+        setIsPaused(false);
     };
-
-    const prev = useCallback(() => setCurrent((c) => (c - 1 + total) % total), [total]);
-    const next = useCallback(() => setCurrent((c) => (c + 1) % total), [total]);
 
     const toggleFullscreen = useCallback(async () => {
         try {
@@ -142,7 +178,7 @@ export const HotelDetailGallery: React.FC<HotelDetailGalleryProps> = ({
         return (
             <div
                 id="gallery"
-                className="grid grid-cols-1 md:grid-cols-4 md:grid-rows-2 gap-1.5 md:gap-2 h-[280px] md:h-[420px] rounded-2xl overflow-hidden"
+                className="grid grid-cols-1 md:grid-cols-4 md:grid-rows-2 gap-1.5 md:gap-2 h-[205px] sm:h-[250px] md:h-[420px] rounded-2xl overflow-hidden"
             >
                 <div className="md:col-span-2 md:row-span-2 bg-gray-200 dark:bg-slate-800 animate-pulse" />
                 {Array.from({ length: 4 }).map((_, i) => (
@@ -155,39 +191,55 @@ export const HotelDetailGallery: React.FC<HotelDetailGalleryProps> = ({
     return (
         <>
             <div id="gallery" className="relative">
-                {/* Mobile */}
-                <div className="md:hidden relative h-[300px] rounded-2xl overflow-hidden bg-gray-100 dark:bg-slate-800">
+                {/* Mobile auto-advancing slider (swipe, tap dots, or tap image for full gallery) */}
+                <div
+                    className="md:hidden relative h-[210px] sm:h-[270px] rounded-xl sm:rounded-2xl overflow-hidden bg-gray-100 dark:bg-slate-800 shadow-xs"
+                    onMouseEnter={() => setIsPaused(true)}
+                    onMouseLeave={() => setIsPaused(false)}
+                >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                        src={safeImages[current]}
-                        alt={`${hotelName} photo ${current + 1}`}
-                        className="w-full h-full object-cover"
+                        key={safeImages[activeIndex]}
+                        src={safeImages[activeIndex]}
+                        alt={`${hotelName} photo ${activeIndex + 1}`}
+                        className="w-full h-full object-cover cursor-pointer animate-in fade-in duration-500"
                         onTouchStart={handleTouchStart}
                         onTouchEnd={handleTouchEnd}
                         onClick={() => setLightbox(true)}
-                        onError={(e) => {
-                            e.currentTarget.src = PLACEHOLDER_IMG;
-                        }}
+                        onError={(e) => handleImageError(e, safeImages[activeIndex])}
                     />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/55 to-transparent" />
                     <button
                         type="button"
-                        onClick={prev}
-                        aria-label="Previous"
-                        className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/95 shadow grid place-items-center"
+                        onClick={() => setLightbox(true)}
+                        className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 bg-black/65 hover:bg-black/80 backdrop-blur-xs text-white text-[11px] font-semibold px-2.5 py-1 rounded-full border border-white/15 shadow-sm"
                     >
-                        <ChevronLeft className="w-5 h-5" />
+                        <Camera className="w-3 h-3 shrink-0" />
+                        <span>
+                            {activeIndex + 1} / {total}
+                        </span>
                     </button>
-                    <button
-                        type="button"
-                        onClick={next}
-                        aria-label="Next"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/95 shadow grid place-items-center"
-                    >
-                        <ChevronRight className="w-5 h-5" />
-                    </button>
-                    <div className="absolute bottom-3 right-3 bg-black/70 text-white text-xs font-semibold px-2.5 py-1 rounded-full">
-                        {current + 1} / {total}
-                    </div>
+                    {total > 1 ? (
+                        <div className="absolute bottom-2.5 left-3 flex items-center gap-1.5">
+                            {safeImages.slice(0, 7).map((_, idx) => {
+                                const isCurrent = idx === activeIndex || (activeIndex >= 7 && idx === 6);
+                                return (
+                                    <button
+                                        key={idx}
+                                        type="button"
+                                        aria-label={`View photo ${idx + 1}`}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setCurrent(idx);
+                                        }}
+                                        className={`h-1.5 rounded-full transition-all duration-300 ${
+                                            isCurrent ? 'w-4 bg-white' : 'w-1.5 bg-white/55 hover:bg-white/80'
+                                        }`}
+                                    />
+                                );
+                            })}
+                        </div>
+                    ) : null}
                 </div>
 
                 {/* Desktop mosaic  reference style */}
@@ -205,9 +257,7 @@ export const HotelDetailGallery: React.FC<HotelDetailGalleryProps> = ({
                             src={safeImages[0]}
                             alt={`${hotelName} main`}
                             className="w-full h-full object-cover transition duration-300 group-hover:scale-[1.02]"
-                            onError={(e) => {
-                                e.currentTarget.src = PLACEHOLDER_IMG;
-                            }}
+                            onError={(e) => handleImageError(e, safeImages[0])}
                         />
                     </button>
                     {side.map((img, i) => (
@@ -225,9 +275,7 @@ export const HotelDetailGallery: React.FC<HotelDetailGalleryProps> = ({
                                 src={img}
                                 alt={`${hotelName} ${i + 2}`}
                                 className="w-full h-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                                onError={(e) => {
-                                    e.currentTarget.src = PLACEHOLDER_IMG;
-                                }}
+                                onError={(e) => handleImageError(e, img)}
                             />
                             {i === 3 && total > 5 ? (
                                 <span className="absolute inset-0 bg-black/45 flex items-center justify-center text-white font-bold text-sm gap-2">
@@ -261,7 +309,7 @@ export const HotelDetailGallery: React.FC<HotelDetailGalleryProps> = ({
                                 {hotelName}
                             </span>
                             <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-white/20 backdrop-blur-sm text-slate-100 shrink-0">
-                                {current + 1} / {total}
+                                {activeIndex + 1} / {total}
                             </span>
                         </div>
 
@@ -297,11 +345,10 @@ export const HotelDetailGallery: React.FC<HotelDetailGalleryProps> = ({
                                 <button
                                     type="button"
                                     onClick={() => setShowThumbnails((v) => !v)}
-                                    className={`p-2 rounded-lg transition backdrop-blur-sm ${
-                                        showThumbnails
-                                            ? 'bg-white/25 text-white'
-                                            : 'bg-white/10 hover:bg-white/20 text-slate-300'
-                                    }`}
+                                    className={`p-2 rounded-lg transition backdrop-blur-sm ${showThumbnails
+                                        ? 'bg-white/25 text-white'
+                                        : 'bg-white/10 hover:bg-white/20 text-slate-300'
+                                        }`}
                                     title={showThumbnails ? 'Hide thumbnails' : 'Show thumbnails'}
                                 >
                                     <LayoutGrid className="w-4 h-4" />
@@ -356,11 +403,10 @@ export const HotelDetailGallery: React.FC<HotelDetailGalleryProps> = ({
                         {/* Full Size Image */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                            src={safeImages[current]}
-                            alt={`${hotelName} view ${current + 1}`}
-                            className={`w-full h-full ${
-                                fitMode === 'cover' ? 'object-cover' : 'object-contain'
-                            } transition-transform duration-200`}
+                            src={safeImages[activeIndex]}
+                            alt={`${hotelName} view ${activeIndex + 1}`}
+                            className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'
+                                } transition-transform duration-200`}
                         />
 
                         {/* Next Button */}
@@ -385,11 +431,10 @@ export const HotelDetailGallery: React.FC<HotelDetailGalleryProps> = ({
                                         type="button"
                                         key={idx}
                                         onClick={() => setCurrent(idx)}
-                                        className={`h-14 w-20 sm:h-16 sm:w-24 shrink-0 rounded-lg overflow-hidden border-2 transition-all duration-150 ${
-                                            idx === current
-                                                ? 'border-emerald-400 ring-2 ring-emerald-400/60 scale-105 opacity-100 shadow-xl'
-                                                : 'border-white/20 opacity-60 hover:opacity-100 hover:border-white/60'
-                                        }`}
+                                        className={`h-14 w-20 sm:h-16 sm:w-24 shrink-0 rounded-lg overflow-hidden border-2 transition-all duration-150 ${idx === activeIndex
+                                            ? 'border-emerald-400 ring-2 ring-emerald-400/60 scale-105 opacity-100 shadow-xl'
+                                            : 'border-white/20 opacity-60 hover:opacity-100 hover:border-white/60'
+                                            }`}
                                     >
                                         {/* eslint-disable-next-line @next/next/no-img-element */}
                                         <img

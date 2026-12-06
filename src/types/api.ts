@@ -106,6 +106,13 @@ export interface RoomDetails {
     highlights?: Array<{
         translated_name: string;
     }>;
+    photos?: Array<{
+        url_max?: string;
+        url_max300?: string;
+        url_original?: string;
+        url_square60?: string;
+        url?: string;
+    }>;
 }
 
 // ============================================================================

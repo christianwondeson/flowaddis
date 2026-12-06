@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Hotel } from '@/types';
+import { cn } from '@/lib/utils';
 
 /** Inventory badge for guest hotel cards / detail. */
 export function HotelInventoryBadge({
@@ -14,11 +15,11 @@ export function HotelInventoryBadge({
 
     return (
         <span
-            className={
-                isDirect
-                    ? `inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide bg-teal-600 text-white ${className}`
-                    : `inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide bg-slate-700/90 text-white ${className}`
-            }
+            className={cn(
+                'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide text-white shadow-xs',
+                isDirect ? 'bg-teal-600' : 'bg-slate-700/90',
+                className,
+            )}
         >
             {isDirect ? 'BookAddis Direct' : 'Partner Listing'}
         </span>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Briefcase } from 'lucide-react';
+import { Briefcase, Calendar as CalendarIcon, Pencil, X } from 'lucide-react';
 import { ServicePageWrapper } from '@/components/layout/service-page-wrapper';
 import {
     VenueCard,
@@ -15,8 +15,10 @@ import {
 import { useTranslations } from '@/components/providers/locale-provider';
 import { BookingModal } from '@/components/booking/booking-modal';
 import { AdminLoader } from '@/components/ui/admin-loader';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/date-field';
+import { formatAdminDate } from '@/lib/admin-date-format';
 import { formatDateLocal } from '@/lib/date-utils';
 
 type ApiItem = {
@@ -42,6 +44,7 @@ export default function ConferencesPage() {
     const [minCapacity, setMinCapacity] = useState('');
     const [booking, setBooking] = useState<ConferenceVenue | null>(null);
     const [eventDate, setEventDate] = useState(() => formatDateLocal(new Date()));
+    const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -97,7 +100,94 @@ export default function ConferencesPage() {
                 rightAds={CONFERENCE_ADS_RIGHT}
                 clearFixedHeader={false}
             >
-                <div className="mb-6 grid gap-3 sm:grid-cols-3">
+                {/* Mobile compact glowing edit bar / collapsible filter */}
+                <div className="sm:hidden mb-4">
+                    {!mobileFilterOpen ? (
+                        <button
+                            type="button"
+                            onClick={() => setMobileFilterOpen(true)}
+                            className="group w-full text-left rounded-xl border border-teal-500/45 hover:border-teal-500 bg-white dark:bg-slate-900 px-3 py-2 shadow-2xs flex items-center justify-between gap-2.5"
+                            aria-label="Edit conference filters"
+                        >
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center shrink-0">
+                                    <CalendarIcon className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                                </span>
+                                <div className="min-w-0">
+                                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                        {city.trim() || 'All cities'} · {eventDate ? formatAdminDate(eventDate) : 'Event date'}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                        {minCapacity ? `${minCapacity}+ guests` : 'Any capacity'}
+                                    </p>
+                                </div>
+                            </div>
+                            <span className="edit-glow-cue inline-flex items-center gap-1 rounded-full bg-teal-50 dark:bg-teal-950/80 border border-teal-400/60 px-2.5 py-1 text-[11px] font-bold text-teal-700 dark:text-teal-300 shrink-0 group-active:scale-95 transition-transform">
+                                <Pencil className="w-3 h-3 shrink-0" />
+                                <span>Edit</span>
+                            </span>
+                        </button>
+                    ) : (
+                        <div className="edit-panel-glow animate-panel-reveal rounded-2xl border-2 border-teal-500/75 dark:border-teal-400/70 bg-white dark:bg-slate-900 p-3 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-teal-100 dark:border-teal-900/50">
+                                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-teal-700 dark:text-teal-300">
+                                    <span className="w-2 h-2 rounded-full bg-teal-500 shadow-[0_0_8px_rgba(13,148,136,0.8)]" />
+                                    <Pencil className="w-3 h-3" />
+                                    <span>Edit filters</span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setMobileFilterOpen(false)}
+                                    aria-label="Close conference filters"
+                                    className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                >
+                                    <X className="w-4 h-4" />
+                                </button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                                <div className="space-y-1">
+                                    <label className="text-[10px] font-bold uppercase tracking-wide text-slate-500">City</label>
+                                    <Input
+                                        placeholder="e.g. Addis"
+                                        value={city}
+                                        onChange={(e) => setCity(e.target.value)}
+                                        className="h-9 text-xs rounded-xl"
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <label className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Min capacity</label>
+                                    <Input
+                                        type="number"
+                                        min={1}
+                                        placeholder="Guests"
+                                        value={minCapacity}
+                                        onChange={(e) => setMinCapacity(e.target.value)}
+                                        className="h-9 text-xs rounded-xl"
+                                    />
+                                </div>
+                            </div>
+                            <DateField
+                                label="Event date"
+                                value={eventDate}
+                                onChange={setEventDate}
+                                minDate={new Date()}
+                            />
+                            <div className="flex justify-end pt-0.5">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => setMobileFilterOpen(false)}
+                                    className="h-8 px-4 rounded-xl text-xs font-bold bg-brand-primary hover:bg-teal-700 text-white"
+                                >
+                                    Done
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                {/* Desktop filter grid */}
+                <div className="hidden sm:grid mb-6 gap-3 sm:grid-cols-3">
                     <div className="space-y-1.5">
                         <label className="text-sm font-medium">City</label>
                         <Input
@@ -135,7 +225,7 @@ export default function ConferencesPage() {
                         </p>
                     </div>
                 ) : (
-                    <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+                    <div className="grid gap-4 sm:gap-6 sm:grid-cols-2 xl:grid-cols-3">
                         {items.map((venue) => (
                             <VenueCard
                                 key={`${venue.hotel_id}-${venue.id}`}

@@ -95,8 +95,8 @@ export function HeroSlider({ children }: HeroSliderProps) {
         <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/25 to-black/75" />
       </div>
 
-      <div className="relative z-10 container mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 pt-20 md:pt-24 lg:pt-28 flex flex-col items-center">
-        <div className="text-center mb-10 md:mb-12 pointer-events-none w-full">
+      <div className="relative z-10 w-full container mx-auto px-3 sm:px-6 lg:px-8 xl:px-12 pt-20 pb-6 sm:pt-24 sm:pb-8 lg:pt-28 flex flex-col items-center">
+        <div className="text-center mb-5 sm:mb-8 lg:mb-10 pointer-events-none w-full">
           <AnimatePresence mode="wait">
             <motion.div
               key={`text-${currentSlide}`}
@@ -105,10 +105,10 @@ export function HeroSlider({ children }: HeroSliderProps) {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.35 }}
             >
-              <h1 className="text-3xl md:text-5xl lg:text-6xl font-extrabold text-white mb-3 md:mb-5 tracking-tight leading-tight px-2 md:px-4 drop-shadow-lg">
+              <h1 className="text-[26px] sm:text-4xl md:text-5xl lg:text-6xl font-extrabold text-white mb-1.5 sm:mb-3 md:mb-5 tracking-tight leading-tight px-1 sm:px-4 drop-shadow-lg">
                 {slides[currentSlide].title}
               </h1>
-              <p className="text-base md:text-lg lg:text-xl text-gray-200 max-w-2xl mx-auto font-medium px-2 md:px-4 drop-shadow-md opacity-90">
+              <p className="text-sm sm:text-base md:text-lg lg:text-xl text-gray-200 max-w-2xl mx-auto font-medium px-2 sm:px-4 drop-shadow-md opacity-90">
                 {slides[currentSlide].subtitle}
               </p>
             </motion.div>

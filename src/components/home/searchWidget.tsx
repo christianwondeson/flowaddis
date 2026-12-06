@@ -40,14 +40,14 @@ const TABS: { id: TabType; icon: typeof Plane; label: string; available: boolean
 ];
 
 const FIELD_LABEL =
-  'block text-xs font-semibold text-gray-600 dark:text-slate-400 uppercase tracking-wider mb-1.5';
+  'block text-[10.5px] sm:text-xs font-semibold text-gray-600 dark:text-slate-400 uppercase tracking-wider mb-1 sm:mb-1.5';
 const FIELD_TRIGGER =
-  'flex items-center gap-2.5 w-full min-h-[52px] px-3.5 py-3 bg-gray-50 dark:bg-slate-800/90 border border-gray-200 dark:border-slate-600 rounded-xl hover:bg-white dark:hover:bg-slate-800 hover:border-brand-primary/40 focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/15 transition-all group';
+  'flex items-center gap-2 sm:gap-2.5 w-full min-h-[42px] sm:min-h-[50px] px-2.5 sm:px-3.5 py-2 sm:py-3 bg-gray-50 dark:bg-slate-800/90 border border-gray-200 dark:border-slate-600 rounded-xl hover:bg-white dark:hover:bg-slate-800 hover:border-brand-primary/40 focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/15 transition-all group';
 const FIELD_ICON =
-  'w-5 h-5 text-gray-400 dark:text-slate-500 shrink-0 group-hover:text-brand-primary transition-colors';
-const FIELD_VALUE = 'text-gray-900 dark:text-slate-100 font-medium text-sm truncate min-w-0';
+  'w-4 h-4 sm:w-5 sm:h-5 text-teal-600 dark:text-teal-400 shrink-0 transition-colors';
+const FIELD_VALUE = 'text-gray-900 dark:text-slate-100 font-medium text-xs sm:text-sm truncate min-w-0';
 const LOCATION_FIELD =
-  '[&_label]:text-xs [&_label]:font-semibold [&_label]:text-gray-600 [&_label]:dark:text-slate-400 [&_label]:uppercase [&_label]:tracking-wider [&_label]:mb-1.5 [&_input]:h-[52px] [&_input]:rounded-xl [&_input]:bg-gray-50 [&_input]:dark:bg-slate-800/90 [&_input]:border-gray-200 [&_input]:dark:border-slate-600 [&_input]:hover:border-brand-primary/40';
+  '[&>div]:space-y-0 [&_label]:block [&_label]:text-[10.5px] sm:[&_label]:text-xs [&_label]:font-semibold [&_label]:text-gray-600 [&_label]:dark:text-slate-400 [&_label]:uppercase [&_label]:tracking-wider [&_label]:mb-1 sm:[&_label]:mb-1.5 [&_input]:h-[42px] sm:[&_input]:h-[50px] [&_input]:text-xs sm:[&_input]:text-sm [&_input]:rounded-xl [&_input]:bg-gray-50 [&_input]:dark:bg-slate-800/90 [&_input]:border-gray-200 [&_input]:dark:border-slate-600 [&_input]:hover:border-brand-primary/40';
 
 function formatTimeDisplay(time: string) {
   const [h, m] = time.split(':').map(Number);
@@ -79,6 +79,7 @@ const DualDatePopover = React.memo(function DualDatePopover({
   const minDate = React.useMemo(() => new Date(), []);
   const checkInDate = React.useMemo(() => (checkIn ? parseDateLocal(checkIn) : undefined), [checkIn]);
   const checkOutDate = React.useMemo(() => (checkOut ? parseDateLocal(checkOut) : undefined), [checkOut]);
+  const [mobilePart, setMobilePart] = React.useState<'start' | 'end'>('start');
 
   return (
     <Popover
@@ -95,27 +96,59 @@ const DualDatePopover = React.memo(function DualDatePopover({
         </div>
       }
       content={
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-1 sm:p-2 min-w-[280px] sm:min-w-[520px]">
-          <div>
-            <label className={cn(FIELD_LABEL, 'mb-2')}>{labels[0]}</label>
-            <Calendar
-              selected={checkInDate}
-              onSelect={(date) => {
-                onCheckIn(date);
-                if (checkOut && parseDateLocal(checkOut) <= date) {
-                  onCheckOut(new Date(date.getTime() + 86400000));
-                }
-              }}
-              minDate={minDate}
-            />
+        <div className="p-0.5 sm:p-2 w-[min(100vw-2.5rem,20rem)] sm:w-auto sm:min-w-[520px]">
+          <div className="grid grid-cols-2 gap-1.5 mb-2 sm:hidden bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setMobilePart('start')}
+              className={cn(
+                'py-1.5 px-2 rounded-lg text-xs font-bold transition-colors',
+                mobilePart === 'start'
+                  ? 'bg-white dark:bg-slate-900 text-brand-primary shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300',
+              )}
+            >
+              {labels[0]}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePart('end')}
+              className={cn(
+                'py-1.5 px-2 rounded-lg text-xs font-bold transition-colors',
+                mobilePart === 'end'
+                  ? 'bg-white dark:bg-slate-900 text-brand-primary shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300',
+              )}
+            >
+              {labels[1]}
+            </button>
           </div>
-          <div>
-            <label className={cn(FIELD_LABEL, 'mb-2')}>{labels[1]}</label>
-            <Calendar
-              selected={checkOutDate}
-              onSelect={onCheckOut}
-              minDate={checkInDate || minDate}
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className={mobilePart === 'start' ? 'block' : 'hidden sm:block'}>
+              <label className={cn(FIELD_LABEL, 'mb-1.5')}>{labels[0]}</label>
+              <Calendar
+                selected={checkInDate}
+                onSelect={(date) => {
+                  onCheckIn(date);
+                  if (checkOut && parseDateLocal(checkOut) <= date) {
+                    onCheckOut(new Date(date.getTime() + 86400000));
+                  }
+                  setMobilePart('end');
+                }}
+                minDate={minDate}
+              />
+            </div>
+            <div className={mobilePart === 'end' ? 'block' : 'hidden sm:block'}>
+              <label className={cn(FIELD_LABEL, 'mb-1.5')}>{labels[1]}</label>
+              <Calendar
+                selected={checkOutDate}
+                onSelect={(date) => {
+                  onCheckOut(date);
+                  setOpen(false);
+                }}
+                minDate={checkInDate || minDate}
+              />
+            </div>
           </div>
         </div>
       }
@@ -301,25 +334,27 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
   };
 
   const searchButton = (
-    <Button
-      type="button"
-      disabled={isSearching}
-      aria-busy={isSearching}
-      className="w-full lg:w-[132px] shrink-0 h-[52px] flex items-center justify-center gap-2 text-sm font-semibold bg-brand-primary hover:bg-teal-700 text-white rounded-xl shadow-md transition-colors disabled:opacity-70"
-      onClick={handleSearch}
-    >
-      {isSearching ? (
-        <>
-          <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-          …
-        </>
-      ) : (
-        <>
-          <Search className="w-4 h-4 shrink-0" aria-hidden />
-          Search
-        </>
-      )}
-    </Button>
+    <div className="shrink-0">
+      <Button
+        type="button"
+        disabled={isSearching}
+        aria-busy={isSearching}
+        className="w-full h-10 lg:w-[132px] lg:h-[50px] shrink-0 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold bg-brand-primary hover:bg-teal-700 text-white rounded-xl shadow-md shadow-brand-primary/20 transition-colors disabled:opacity-70"
+        onClick={handleSearch}
+      >
+        {isSearching ? (
+          <>
+            <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+            …
+          </>
+        ) : (
+          <>
+            <Search className="w-4 h-4 shrink-0" aria-hidden />
+            Search
+          </>
+        )}
+      </Button>
+    </div>
   );
 
   const renderSearchFields = () => {
@@ -416,9 +451,9 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
 
       case 'hotels':
         return (
-          <div className="flex flex-col lg:flex-row gap-3 lg:items-end w-full">
-            <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-9 gap-3 items-end">
-              <div className="sm:col-span-2 lg:col-span-4">
+          <div className="flex flex-col lg:flex-row gap-2.5 sm:gap-3 lg:items-end w-full">
+            <div className="flex-1 min-w-0 grid grid-cols-2 lg:grid-cols-9 gap-2.5 sm:gap-3 items-end">
+              <div className="col-span-2 lg:col-span-4">
                 <LocationInput
                   label="Destination"
                   placeholder="e.g. Addis Ababa, Ethiopia"
@@ -447,11 +482,16 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
                     }
                   }}
                   api="hotels"
-                  icon={<MapPin className="w-4 h-4 text-gray-400 dark:text-slate-500 shrink-0" />}
+                  clearable
+                  onClear={() => {
+                    setHotelDestination('');
+                    setHotelLocation({});
+                  }}
+                  icon={<MapPin className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />}
                   className={LOCATION_FIELD}
                 />
               </div>
-              <div className="sm:col-span-1 lg:col-span-3">
+              <div className="col-span-1 lg:col-span-3">
                 <DualDatePopover
                   checkIn={hotelCheckIn}
                   checkOut={hotelCheckOut}
@@ -461,13 +501,17 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
                   setOpen={setHotelDatesOpen}
                 />
               </div>
-              <div className="sm:col-span-1 lg:col-span-2">
+              <div className="col-span-1 lg:col-span-2">
                 <label className={FIELD_LABEL}>Guests</label>
                 <Popover
                   trigger={
                     <div className={cn(FIELD_TRIGGER, 'cursor-pointer')}>
                       <User className={FIELD_ICON} aria-hidden />
-                      <span className={FIELD_VALUE}>
+                      <span className={cn(FIELD_VALUE, 'sm:hidden')}>
+                        {hotelGuests.rooms} Rm, {hotelGuests.adults + hotelGuests.children} Guest
+                        {hotelGuests.adults + hotelGuests.children !== 1 ? 's' : ''}
+                      </span>
+                      <span className={cn(FIELD_VALUE, 'hidden sm:inline')}>
                         {hotelGuests.rooms} Room{hotelGuests.rooms !== 1 ? 's' : ''},{' '}
                         {hotelGuests.adults + hotelGuests.children} Guest
                         {hotelGuests.adults + hotelGuests.children !== 1 ? 's' : ''}
@@ -494,20 +538,22 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
 
       case 'conferences':
         return (
-          <div className="flex flex-col lg:flex-row gap-3 lg:items-end w-full">
-            <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-              <div className="sm:col-span-2 lg:col-span-5">
+          <div className="flex flex-col lg:flex-row gap-2.5 sm:gap-3 lg:items-end w-full">
+            <div className="flex-1 min-w-0 grid grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 items-end">
+              <div className="col-span-2 lg:col-span-5">
                 <LocationInput
                   label="Location"
                   placeholder="City or venue area"
                   value={confLocation}
                   onChange={setConfLocation}
                   api="hotels"
-                  icon={<MapPin className="w-4 h-4 text-gray-400 dark:text-slate-500 shrink-0" />}
+                  clearable
+                  onClear={() => setConfLocation('')}
+                  icon={<MapPin className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />}
                   className={LOCATION_FIELD}
                 />
               </div>
-              <div className="sm:col-span-1 lg:col-span-4">
+              <div className="col-span-1 lg:col-span-4">
                 <SingleDatePopover
                   label="Event date"
                   value={confDate}
@@ -516,7 +562,7 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
                   setOpen={setConfDateOpen}
                 />
               </div>
-              <div className="sm:col-span-1 lg:col-span-3">
+              <div className="col-span-1 lg:col-span-3">
                 <label className={FIELD_LABEL}>Attendees</label>
                 <Popover
                   trigger={
@@ -569,10 +615,10 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
 
       case 'shuttles':
         return (
-          <div className="flex flex-col gap-3.5 w-full">
-            <div className="flex flex-col lg:flex-row gap-3 lg:items-end w-full">
-              <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-                <div className="lg:col-span-3">
+          <div className="flex flex-col gap-3 w-full">
+            <div className="flex flex-col lg:flex-row gap-2.5 sm:gap-3 lg:items-end w-full">
+              <div className="flex-1 min-w-0 grid grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 items-end">
+                <div className="col-span-1 lg:col-span-3">
                   <label className={FIELD_LABEL} htmlFor="shuttle-pickup">
                     Pick-up
                   </label>
@@ -584,11 +630,11 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
                       value={shuttlePickup}
                       onChange={(e) => setShuttlePickup(e.target.value)}
                       placeholder="Airport or hotel"
-                      className="flex-1 min-w-0 bg-transparent text-gray-900 dark:text-slate-100 font-medium text-sm outline-none placeholder:text-gray-400"
+                      className="flex-1 min-w-0 bg-transparent text-gray-900 dark:text-slate-100 font-medium text-xs sm:text-sm outline-none placeholder:text-gray-400"
                     />
                   </div>
                 </div>
-                <div className="lg:col-span-3">
+                <div className="col-span-1 lg:col-span-3">
                   <label className={FIELD_LABEL} htmlFor="shuttle-dropoff">
                     Drop-off
                   </label>
@@ -600,11 +646,11 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
                       value={shuttleDropoff}
                       onChange={(e) => setShuttleDropoff(e.target.value)}
                       placeholder="Destination"
-                      className="flex-1 min-w-0 bg-transparent text-gray-900 dark:text-slate-100 font-medium text-sm outline-none placeholder:text-gray-400"
+                      className="flex-1 min-w-0 bg-transparent text-gray-900 dark:text-slate-100 font-medium text-xs sm:text-sm outline-none placeholder:text-gray-400"
                     />
                   </div>
                 </div>
-                <div className="lg:col-span-3">
+                <div className="col-span-1 lg:col-span-3">
                   <SingleDatePopover
                     label="Date"
                     value={shuttleDate}
@@ -613,7 +659,7 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
                     setOpen={setShuttleDateOpen}
                   />
                 </div>
-                <div className="lg:col-span-3">
+                <div className="col-span-1 lg:col-span-3">
                   <label className={FIELD_LABEL} htmlFor="shuttle-time">
                     Time
                   </label>
@@ -676,14 +722,14 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: 0.35, duration: 0.4 }}
-      className="w-full max-w-5xl mx-auto relative z-50 mb-8 md:mb-12 px-3 sm:px-4"
+      className="w-full max-w-5xl mx-auto relative z-50 mb-2 sm:mb-6 md:mb-10"
     >
       <div
         role="search"
         aria-label="Search flights, hotels, conferences, and shuttles"
-        className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl md:rounded-3xl shadow-[0_8px_30px_rgba(0,0,0,0.12),0_2px_8px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.4)] border border-gray-100/80 dark:border-slate-700 overflow-visible"
+        className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl md:rounded-3xl shadow-[0_12px_36px_rgba(15,23,42,0.18)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.45)] ring-1 ring-white/40 dark:ring-slate-700 overflow-visible"
       >
-        <div className="flex items-center gap-1 md:gap-2 px-4 md:px-6 pt-4 md:pt-5 overflow-x-auto no-scrollbar border-b border-gray-100 dark:border-slate-700 rounded-t-2xl md:rounded-t-3xl">
+        <div className="grid grid-cols-4 sm:flex sm:items-center gap-1 sm:gap-2 p-1.5 sm:px-6 sm:pt-3.5 sm:pb-0 bg-slate-100/80 dark:bg-slate-800/70 sm:bg-transparent border-b border-gray-200/70 dark:border-slate-700 rounded-t-2xl md:rounded-t-3xl">
           {TABS.map((tab) => (
             <button
               key={tab.id}
@@ -693,11 +739,11 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
               aria-pressed={activeTab === tab.id}
               aria-disabled={!tab.available}
               className={cn(
-                'flex items-center gap-2 px-3 py-2.5 md:px-4 md:py-3 text-xs md:text-sm font-semibold transition-colors duration-200 relative whitespace-nowrap rounded-t-lg -mb-px',
+                'flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-0.5 py-1.5 sm:px-4 sm:py-2.5 text-[10.5px] sm:text-sm font-semibold transition-all duration-200 relative whitespace-nowrap rounded-xl sm:rounded-b-none sm:rounded-t-xl sm:-mb-px min-w-0',
                 activeTab === tab.id
-                  ? 'text-white bg-brand-primary'
+                  ? 'text-white bg-brand-primary shadow-xs sm:shadow-none'
                   : tab.available
-                    ? 'text-gray-600 dark:text-slate-300 hover:text-brand-primary hover:bg-gray-50/80 dark:hover:bg-slate-800'
+                    ? 'text-gray-600 dark:text-slate-300 hover:text-brand-primary hover:bg-white/70 dark:hover:bg-slate-800'
                     : 'text-gray-400 dark:text-slate-500 cursor-not-allowed',
               )}
             >
@@ -711,11 +757,11 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
                       : 'text-gray-400 dark:text-slate-500',
                 )}
               />
-              <span>{tab.label}</span>
+              <span className="max-w-full leading-none sm:leading-normal">{tab.label}</span>
               {activeTab === tab.id && (
                 <motion.div
                   layoutId="activeTab"
-                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-primary rounded-t-full"
+                  className="hidden sm:block absolute bottom-0 left-0 right-0 h-0.5 bg-brand-primary rounded-t-full"
                   initial={false}
                   transition={{ type: 'spring', stiffness: 500, damping: 30 }}
                 />
@@ -724,7 +770,7 @@ export function SearchWidget({ onTabChange }: { onTabChange?: (tab: TabType) => 
           ))}
         </div>
 
-        <div className="p-4 sm:p-5 md:p-6">{renderSearchFields()}</div>
+        <div className="p-3 sm:p-5 md:p-6">{renderSearchFields()}</div>
       </div>
     </motion.div>
   );

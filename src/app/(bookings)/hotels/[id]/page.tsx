@@ -10,8 +10,61 @@ import { HotelDetailSidebar } from '@/components/hotels/hotel-detail-sidebar';
 import { HotelDetailReviews } from '@/components/hotels/hotel-detail-reviews';
 import { HotelDetailBookingSidebar } from '@/components/hotels/hotel-detail-booking-sidebar';
 import { useHotels } from '@/hooks/use-hotels';
-import axios from 'axios';
+import { axiosGetWithRetry } from '@/lib/fetch-with-retry';
+
+interface HotelFetchPayload {
+    id?: string;
+    name?: string;
+    hotel_name?: string;
+    location?: string | { longitude?: number; latitude?: number };
+    address?: string;
+    rating?: number;
+    star_rating?: number;
+    review_score?: number;
+    reviewScore?: number;
+    reviews?: number | unknown[];
+    review_nr?: number;
+    reviewCount?: number;
+    reviewWord?: string;
+    price?: number;
+    currency?: string;
+    default_currency?: string;
+    image?: string;
+    main_photo_url?: string;
+    amenities?: string[];
+    facilities?: Array<{ name?: string } | string>;
+    facility_groups?: unknown[];
+    description?: string;
+    description_translations?: Array<{ description?: string }>;
+    inventory_source?: string;
+    checkin?: string | { from?: string; to?: string };
+    checkout?: string | { from?: string; to?: string };
+    checkin_checkout_times?: {
+        checkin_from?: string;
+        checkin_to?: string;
+        checkout_from?: string;
+        checkout_to?: string;
+    };
+    promotions?: unknown[];
+    media?: { photos?: unknown[]; promotions?: unknown[] } | string;
+    external_refs?: { rapidapi_id?: string };
+    rapidapi_id?: string;
+    reviews_list?: unknown[];
+    result?: unknown[];
+    policies?: {
+        cancellation_policy?: unknown;
+        house_rules?: unknown[];
+        pets_policy?: unknown;
+        children_policy?: unknown;
+    };
+    photos?: Array<{ url_max?: string; url_1440?: string; url_square60?: string; photo_url?: string; url?: string }>;
+    coordinates?: unknown;
+    location_coordinates?: unknown;
+    data?: HotelFetchPayload | HotelFetchPayload[];
+}
 import { formatDateLocal } from '@/lib/date-utils';
+import { formatCurrency } from '@/lib/currency';
+import { formatAdminDate } from '@/lib/admin-date-format';
 import { Preloader } from '@/components/ui/preloader';
 import { Button } from '@/components/ui/button';
 import { APP_CONSTANTS } from '@/lib/constants';
@@ -72,11 +125,14 @@ function HotelDetailPageInner() {
     const listSeedDestId = sp.get('searchDestId') || undefined;
     const listSeedDestType = sp.get('searchDestType') || undefined;
 
-    const { data, isLoading } = useHotels({
-        query: listSeedQuery,
-        destId: listSeedDestId,
-        destType: listSeedDestType,
-    });
+    const { data, isLoading } = useHotels(
+        {
+            query: listSeedQuery,
+            destId: listSeedDestId,
+            destType: listSeedDestType,
+        },
+        { enabled: !isDirect },
+    );
 
     useEffect(() => {
         // Seed basic details from URL query string if present
@@ -166,24 +222,27 @@ function HotelDetailPageInner() {
             inventorySource === 'pms_synced' ||
             isUuid;
 
-        // BookAddis Direct / PMS  load from Nest, skip RapidAPI scrapes
+        // BookAddis Direct / PMS — load from Nest cleanly (includes hotel + room photos), skip redundant availability burst
         if (isDirect && isUuid) {
             try {
-                const ci = checkInDate || formatDateLocal(new Date(Date.now() + 86400000));
-                const co = checkOutDate || formatDateLocal(new Date(Date.now() + 172800000));
-                const [directRes, availRes] = await Promise.allSettled([
-                    axios.get(`/api/hotels/direct/${encodeURIComponent(hotelId)}`),
-                    axios.get(
-                        `/api/hotels/direct-availability/${encodeURIComponent(hotelId)}?checkIn=${encodeURIComponent(ci)}&checkOut=${encodeURIComponent(co)}`,
-                    ),
-                ]);
+                const directRes = await axiosGetWithRetry<HotelFetchPayload>(
+                    `/api/hotels/direct/${encodeURIComponent(hotelId)}`,
+                    { retries: 2, timeout: 10_000 },
+                );
 
-                const h = directRes.status === 'fulfilled' ? directRes.value.data || {} : {};
-                let parsedMedia = h.media;
-                if (typeof parsedMedia === 'string') {
+                const h: HotelFetchPayload = directRes.data || {};
+                if (!h?.id && !h?.name) {
+                    throw new Error('Empty hotel response');
+                }
+                let parsedMedia: { photos?: unknown[]; promotions?: unknown[] } | null = null;
+                if (typeof h.media === 'string') {
                     try {
-                        parsedMedia = JSON.parse(parsedMedia);
-                    } catch {}
+                        parsedMedia = JSON.parse(h.media) as { photos?: unknown[]; promotions?: unknown[] };
+                    } catch {
+                        parsedMedia = null;
+                    }
+                } else if (h.media && typeof h.media === 'object') {
+                    parsedMedia = h.media;
                 }
 
                 // Canonicalize and deduplicate Strapi photos uploaded by Hotel Admin
@@ -196,15 +255,6 @@ function HotelDetailPageInner() {
                           .filter((u: string) => typeof u === 'string' && u.length > 0)
                     : [];
 
-                const availData = availRes.status === 'fulfilled' ? availRes.value.data || {} : {};
-                const roomPhotos = Array.isArray(availData.offers)
-                    ? availData.offers.flatMap((o: any) =>
-                          Array.isArray(o.photos)
-                              ? o.photos.map((p: string) => resolveStrapiFileUrl(p) || p)
-                              : [],
-                      )
-                    : [];
-
                 // If hotel has a RapidAPI link, fetch supplementary partner photos and facilities in parallel
                 const rapidId = h.external_refs?.rapidapi_id || h.rapidapi_id;
                 let rapidPhotos: string[] = [];
@@ -212,19 +262,21 @@ function HotelDetailPageInner() {
                 if (rapidId) {
                     try {
                         const [rapidPhotoRes, rapidDetailRes] = await Promise.allSettled([
-                            axios.get(`/api/hotels/photos?hotelId=${encodeURIComponent(rapidId)}`),
-                            axios.get(`/api/hotels/data?hotelId=${encodeURIComponent(rapidId)}`),
+                            axiosGetWithRetry<HotelFetchPayload | HotelFetchPayload['photos']>(`/api/hotels/photos?hotelId=${encodeURIComponent(rapidId)}`, { retries: 1 }),
+                            axiosGetWithRetry<HotelFetchPayload>(`/api/hotels/data?hotelId=${encodeURIComponent(rapidId)}`, { retries: 1 }),
                         ]);
                         if (rapidPhotoRes.status === 'fulfilled') {
-                            const raw = Array.isArray(rapidPhotoRes.value.data)
-                                ? rapidPhotoRes.value.data
-                                : rapidPhotoRes.value.data?.photos || [];
+                            const photoPayload = rapidPhotoRes.value.data;
+                            const raw = Array.isArray(photoPayload)
+                                ? photoPayload
+                                : photoPayload?.photos || [];
                             rapidPhotos = raw
                                 .map((p: any) => p?.url_max || p?.url_1440 || p?.photo_url || p?.url)
                                 .filter((u: any): u is string => typeof u === 'string' && u.startsWith('http'));
                         }
                         if (rapidDetailRes.status === 'fulfilled') {
-                            const d = rapidDetailRes.value.data?.data || rapidDetailRes.value.data || {};
+                            const rawDetail = rapidDetailRes.value.data?.data || rapidDetailRes.value.data || {};
+                            const d = (Array.isArray(rawDetail) ? rawDetail[0] : rawDetail) as HotelFetchPayload;
                             if (Array.isArray(d?.facilities)) {
                                 rapidFacilities = d.facilities
                                     .map((f: any) => f?.name || f)
@@ -257,7 +309,6 @@ function HotelDetailPageInner() {
                 // Authoritative Strapi hotel admin uploads are primary and placed first
                 addUniqueImage(cover);
                 for (const p of mediaPhotos) addUniqueImage(p);
-                for (const p of roomPhotos) addUniqueImage(p);
                 // Supplementary RapidAPI photos appended only if unique
                 for (const p of rapidPhotos) addUniqueImage(p);
 
@@ -301,7 +352,7 @@ function HotelDetailPageInner() {
                     checkin: h.checkin ?? prev.checkin,
                     checkout: h.checkout ?? prev.checkout,
                     policies,
-                    promotions: h.promotions || h.media?.promotions || prev.promotions || [],
+                    promotions: h.promotions || parsedMedia?.promotions || prev.promotions || [],
                     cancellation_policy:
                         policies.cancellation_policy || prev.cancellation_policy,
                     house_rules: Array.isArray(policies.house_rules)
@@ -323,10 +374,10 @@ function HotelDetailPageInner() {
 
         try {
             const [photosRes, reviewsRes, descRes, detailsRes] = await Promise.allSettled([
-                axios.get(`/api/hotels/photos?hotelId=${encodeURIComponent(hotelId)}`),
-                axios.get(`/api/hotels/reviews?hotelId=${encodeURIComponent(hotelId)}`),
-                axios.get(`/api/hotels/description?hotelId=${encodeURIComponent(hotelId)}&locale=en-gb`),
-                axios.get(`/api/hotels/data?hotelId=${encodeURIComponent(hotelId)}`),
+                axiosGetWithRetry<HotelFetchPayload>(`/api/hotels/photos?hotelId=${encodeURIComponent(hotelId)}`, { retries: 2 }),
+                axiosGetWithRetry<HotelFetchPayload>(`/api/hotels/reviews?hotelId=${encodeURIComponent(hotelId)}`, { retries: 1 }),
+                axiosGetWithRetry<HotelFetchPayload>(`/api/hotels/description?hotelId=${encodeURIComponent(hotelId)}&locale=en-gb`, { retries: 1 }),
+                axiosGetWithRetry<HotelFetchPayload>(`/api/hotels/data?hotelId=${encodeURIComponent(hotelId)}`, { retries: 2 }),
             ]);
 
             const isRateLimited = (r: PromiseSettledResult<any>) =>
@@ -351,7 +402,8 @@ function HotelDetailPageInner() {
                 : [];
             let images = rawImages.filter((url: string) => typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://')));
 
-            const details = detailsRes.status === 'fulfilled' ? (detailsRes.value.data?.data || detailsRes.value.data || {}) : {};
+            const rawDetailsPayload = detailsRes.status === 'fulfilled' ? (detailsRes.value.data?.data || detailsRes.value.data || {}) : {};
+            const details = (Array.isArray(rawDetailsPayload) ? rawDetailsPayload[0] : rawDetailsPayload) as HotelFetchPayload;
             const mainPhotoUrl = details?.main_photo_url && typeof details.main_photo_url === 'string'
                 ? details.main_photo_url
                 : null;
@@ -362,8 +414,12 @@ function HotelDetailPageInner() {
                 images = [placeholder];
             }
 
-            const desc = descRes.status === 'fulfilled'
-                ? (descRes.value.data?.description || descRes.value.data?.data?.description || descRes.value.data?.data?.[0]?.description || '')
+            const descData = descRes.status === 'fulfilled' ? descRes.value.data : undefined;
+            const desc = descData
+                ? (descData.description ||
+                    (!Array.isArray(descData.data) ? descData.data?.description : undefined) ||
+                    (Array.isArray(descData.data) ? descData.data[0]?.description : undefined) ||
+                    '')
                 : (Array.isArray(details?.description_translations) && details.description_translations[0]?.description
                     ? details.description_translations[0].description
                     : '');
@@ -374,7 +430,8 @@ function HotelDetailPageInner() {
             const mappedAddress = (typeof details?.address === 'string' ? details.address : null) || undefined;
             const mappedRating = details?.review_score ?? details?.reviewScore;
             const mappedReviewCount = details?.review_nr ?? details?.reviewCount;
-            const mappedCoordinates = details?.coordinates || details?.location_coordinates || (details?.location && (details.location.longitude != null || details.location.latitude != null) ? details.location : undefined);
+            const locObj = typeof details?.location === 'object' && details.location !== null ? details.location : null;
+            const mappedCoordinates = details?.coordinates || details?.location_coordinates || (locObj && (locObj.longitude != null || locObj.latitude != null) ? locObj : undefined);
             const facilitiesData = details?.facility_groups || details?.facilities || [];
             const ct = details?.checkin_checkout_times;
             let checkin: string | null = null;
@@ -383,8 +440,10 @@ function HotelDetailPageInner() {
                 checkin = ct.checkin_from ? `From ${String(ct.checkin_from).replace(/:\d{2}$/, '')}` : (ct.checkin_to ? `Until ${String(ct.checkin_to).replace(/:\d{2}$/, '')}` : null);
                 checkout = ct.checkout_to ? `Until ${String(ct.checkout_to).replace(/:\d{2}$/, '')}` : (ct.checkout_from ? `From ${String(ct.checkout_from).replace(/:\d{2}$/, '')}` : null);
             }
-            if (!checkin && details?.checkin) checkin = details.checkin.from ? `From ${details.checkin.from}` : details.checkin.to ? `Until ${details.checkin.to}` : null;
-            if (!checkout && details?.checkout) checkout = details.checkout.to ? `Until ${details.checkout.to}` : details.checkout.from ? `From ${details.checkout.from}` : null;
+            const detailCheckinObj = typeof details?.checkin === 'object' && details.checkin !== null ? details.checkin : null;
+            const detailCheckoutObj = typeof details?.checkout === 'object' && details.checkout !== null ? details.checkout : null;
+            if (!checkin && detailCheckinObj) checkin = detailCheckinObj.from ? `From ${detailCheckinObj.from}` : detailCheckinObj.to ? `Until ${detailCheckinObj.to}` : null;
+            if (!checkout && detailCheckoutObj) checkout = detailCheckoutObj.to ? `Until ${detailCheckoutObj.to}` : detailCheckoutObj.from ? `From ${detailCheckoutObj.from}` : null;
 
             const reviewsData = reviewsRes.status === 'fulfilled'
                 ? (reviewsRes.value.data?.result || reviewsRes.value.data?.reviews || [])
@@ -661,7 +720,7 @@ function HotelDetailPageInner() {
     };
 
     return (
-        <div className="min-h-screen bg-brand-gray/30 dark:bg-background pb-24 lg:pb-20 pt-16 md:pt-20">
+        <div className="min-h-screen bg-brand-gray/30 dark:bg-background pb-20 lg:pb-16 pt-16 md:pt-20">
             <HotelDetailHeader
                 hotel={hotel}
                 activeTab={activeTab}
@@ -671,10 +730,10 @@ function HotelDetailPageInner() {
                 onBook={() => scrollToSection('pricing')}
             />
 
-            <div className="container mx-auto px-4 py-8">
-                <div className="flex flex-col lg:flex-row gap-8">
+            <div className="container mx-auto px-3 sm:px-4 py-3 sm:py-6">
+                <div className="flex flex-col lg:flex-row gap-5 lg:gap-8">
                     {/* Continuous detail page (reference: gallery → about → rooms → policies → reviews) */}
-                    <div className="w-full lg:w-3/4 space-y-10 lg:space-y-12">
+                    <div className="w-full lg:w-3/4 space-y-5 sm:space-y-8 lg:space-y-12">
                         {apiError && (
                             <div className="rounded-xl border border-amber-200 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-950/30 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                                 <p className="text-sm text-amber-800 dark:text-amber-200">
@@ -835,20 +894,31 @@ function HotelDetailPageInner() {
                 </div>
             </div>
 
-            {/* Mobile bottom bar  CTA only; room prices live in Available rooms */}
-            <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-lg border-t border-gray-200 dark:border-slate-700 px-4 py-4 z-50 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.35)]" style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}>
-                <div className="container mx-auto flex items-center justify-between gap-4 max-w-lg">
+            {/* Mobile bottom bar  compact CTA + real starting rate */}
+            <div
+                className="lg:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-lg border-t border-gray-200 dark:border-slate-700 px-3.5 py-2 z-50 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.35)]"
+                style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+            >
+                <div className="container mx-auto flex items-center justify-between gap-2.5 max-w-lg">
                     <div className="min-w-0">
-                        <p className="text-xs text-gray-500 dark:text-slate-400">
-                            {t('hotelDetail.booking.checkAvailability')}
-                        </p>
-                        <p className="text-sm font-semibold text-brand-dark dark:text-foreground truncate">
-                            See Available rooms for live totals
+                        {Number(hotel.price) > 0 ? (
+                            <p className="text-sm font-extrabold text-brand-dark dark:text-foreground truncate tabular-nums">
+                                From {formatCurrency(Number(hotel.price), hotel.currency || hotel.default_currency || 'ETB')}
+                            </p>
+                        ) : (
+                            <p className="text-xs font-bold text-brand-dark dark:text-foreground truncate">
+                                {t('hotelDetail.booking.checkAvailability')}
+                            </p>
+                        )}
+                        <p className="text-[11px] text-gray-500 dark:text-slate-400 truncate">
+                            {checkInDate && checkOutDate
+                                ? `${formatAdminDate(checkInDate)} → ${formatAdminDate(checkOutDate)}`
+                                : 'Select room'}
                         </p>
                     </div>
                     <Button
                         onClick={() => scrollToSection('pricing')}
-                        className="bg-brand-primary hover:bg-brand-primary/90 active:scale-[0.98] text-white font-bold px-8 py-3 rounded-2xl shrink-0 shadow-lg shadow-brand-primary/25 min-h-[48px]"
+                        className="bg-brand-primary hover:bg-brand-primary/90 active:scale-[0.98] text-white font-bold px-4 h-9 rounded-xl shrink-0 shadow-sm text-xs"
                     >
                         {t('hotelDetail.bookNow')}
                     </Button>

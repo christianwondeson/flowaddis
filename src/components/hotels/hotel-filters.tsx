@@ -2,7 +2,7 @@
 
 import type React from "react"
 import { useState, useEffect } from "react"
-import { ChevronDown, X, MapPin, Star, SlidersHorizontal } from "lucide-react"
+import { ChevronDown, X, MapPin, Star, SlidersHorizontal, Search } from "lucide-react"
 import { HotelFilters as FilterType } from "@/types"
 import { Input } from "@/components/ui/input"
 import { Hotel } from "@/types"
@@ -19,6 +19,8 @@ interface HotelFiltersProps {
     checkIn?: string
     checkOut?: string
     destId?: string
+    /** Compact modal-sheet mode: omits duplicate outer card border & heading */
+    embedded?: boolean
 }
 
 export const HotelFilters: React.FC<HotelFiltersProps> = ({
@@ -27,6 +29,7 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
     hotels,
     showMapPreview = true,
     linkParams,
+    embedded = false,
 }) => {
     const [expandedSections, setExpandedSections] = useState({
         location: true,
@@ -113,40 +116,56 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
         })
 
     return (
-        <div className="listing-panel overflow-hidden flex flex-col">
-            <div className="shrink-0 px-4 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-2 min-w-0">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300">
-                            <SlidersHorizontal className="h-4 w-4" />
-                        </span>
-                        <div className="min-w-0">
-                            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 tracking-tight">
-                                Refine search
-                            </h2>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                Filters update results live
-                            </p>
+        <div className={cn("overflow-hidden flex flex-col", !embedded && "listing-panel")}>
+            {!embedded ? (
+                <div className="shrink-0 px-4 pt-4 pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center justify-between gap-2 mb-3">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300">
+                                <SlidersHorizontal className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0">
+                                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+                                    Refine search
+                                </h2>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                    Filters update results live
+                                </p>
+                            </div>
                         </div>
+                        {activeFilterCount > 0 ? (
+                            <button
+                                type="button"
+                                onClick={clearAll}
+                                className="shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-300 dark:hover:bg-teal-950/40 transition-colors"
+                            >
+                                <X className="w-3 h-3" />
+                                Clear ({activeFilterCount})
+                            </button>
+                        ) : null}
                     </div>
-                    {activeFilterCount > 0 ? (
-                        <button
-                            type="button"
-                            onClick={clearAll}
-                            className="shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-300 dark:hover:bg-teal-950/40 transition-colors"
-                        >
-                            <X className="w-3 h-3" />
-                            Clear ({activeFilterCount})
-                        </button>
+
+                    {showMapPreview ? (
+                        <div className="rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                            <HotelMapPreview hotels={hotels} linkParams={linkParams} />
+                        </div>
                     ) : null}
                 </div>
-
-                {showMapPreview ? (
-                    <div className="rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
-                        <HotelMapPreview hotels={hotels} linkParams={linkParams} />
-                    </div>
-                ) : null}
-            </div>
+            ) : activeFilterCount > 0 ? (
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        {activeFilterCount} filter{activeFilterCount === 1 ? "" : "s"} active
+                    </span>
+                    <button
+                        type="button"
+                        onClick={clearAll}
+                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-teal-700 bg-teal-50/80 hover:bg-teal-100 dark:bg-teal-950/50 dark:text-teal-300 transition-colors"
+                    >
+                        <X className="w-3.5 h-3.5" />
+                        Reset all
+                    </button>
+                </div>
+            ) : null}
 
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 <FilterSection
@@ -154,10 +173,11 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
                     isExpanded={expandedSections.location}
                     onToggle={() => toggleSection("location")}
                     active={Boolean(filters.query?.trim() || filters.destId)}
+                    embedded={embedded}
                 >
                     <LocationInput
-                        label="Destination"
-                        placeholder="e.g. Addis Ababa"
+                        label=""
+                        placeholder="City or area (e.g. Addis Ababa)"
                         value={localQuery}
                         onChange={(val) => setLocalQuery(val)}
                         onSelectLocation={(loc) => {
@@ -171,8 +191,18 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
                             setLocalQuery(label || localQuery)
                         }}
                         api="hotels"
-                        icon={<MapPin className="w-4 h-4 text-slate-400 shrink-0" />}
-                        className="[&_label]:text-[11px] [&_label]:font-semibold [&_label]:uppercase [&_label]:tracking-wide [&_label]:text-slate-500 [&_label]:mb-1.5"
+                        clearable
+                        onClear={() => {
+                            setLocalQuery("")
+                            onFilterChange({
+                                ...filters,
+                                query: "",
+                                destId: undefined,
+                                destType: undefined,
+                            })
+                        }}
+                        icon={<MapPin className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />}
+                        className="[&>div]:space-y-0 [&_input]:h-10 [&_input]:rounded-xl [&_input]:bg-slate-50/90 dark:[&_input]:bg-slate-800/90 [&_input]:border-slate-200 dark:[&_input]:border-slate-600 [&_input]:text-sm [&_input]:font-medium [&_input:focus-visible]:ring-2 [&_input:focus-visible]:ring-teal-500/20 [&_input:focus-visible]:ring-offset-0 [&_input:focus-visible]:border-teal-500"
                     />
                 </FilterSection>
 
@@ -181,13 +211,30 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
                     isExpanded={expandedSections.property}
                     onToggle={() => toggleSection("property")}
                     active={!!filters.hotelName}
+                    embedded={embedded}
                 >
                     <Input
                         type="text"
                         placeholder="Hilton, Hyatt, Skylight…"
                         value={localHotelName}
                         onChange={(e) => setLocalHotelName(e.target.value)}
-                        className="h-10 text-sm rounded-xl border-slate-200 dark:border-slate-600 focus-visible:ring-teal-500/30"
+                        icon={<Search className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />}
+                        suffix={
+                            localHotelName ? (
+                                <button
+                                    type="button"
+                                    aria-label="Clear property name"
+                                    onClick={() => {
+                                        setLocalHotelName("")
+                                        onFilterChange({ ...filters, hotelName: "" })
+                                    }}
+                                    className="h-5 w-5 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 grid place-items-center text-slate-400 hover:text-slate-600"
+                                >
+                                    <X className="w-3.5 h-3.5" />
+                                </button>
+                            ) : undefined
+                        }
+                        className="h-10 text-sm rounded-xl bg-slate-50/90 dark:bg-slate-800/90 border-slate-200 dark:border-slate-600 focus-visible:ring-2 focus-visible:ring-teal-500/20 focus-visible:ring-offset-0 focus-visible:border-teal-500"
                     />
                 </FilterSection>
 
@@ -196,6 +243,7 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
                     isExpanded={expandedSections.rating}
                     onToggle={() => toggleSection("rating")}
                     active={!!filters.stars?.length}
+                    embedded={embedded}
                 >
                     <div className="space-y-1">
                         {[5, 4, 3, 2, 1].map((star) => {
@@ -251,6 +299,7 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
                     isExpanded={expandedSections.score}
                     onToggle={() => toggleSection("score")}
                     active={!!filters.minRating}
+                    embedded={embedded}
                 >
                     <div className="grid grid-cols-2 gap-1.5">
                         {[
@@ -294,10 +343,11 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
                     isExpanded={expandedSections.price}
                     onToggle={() => toggleSection("price")}
                     active={!!filters.minPrice || !!filters.maxPrice}
+                    embedded={embedded}
                 >
                     <div className="flex gap-2">
                         <div className="flex-1 min-w-0">
-                            <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
+                            <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                                 Min
                             </label>
                             <Input
@@ -305,11 +355,11 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
                                 placeholder="0"
                                 value={filters.minPrice || ""}
                                 onChange={(e) => handlePriceChange("min", e.target.value)}
-                                className="h-10 text-sm rounded-xl border-slate-200 dark:border-slate-600"
+                                className="h-10 text-sm rounded-xl bg-slate-50/90 dark:bg-slate-800/90 border-slate-200 dark:border-slate-600 focus-visible:ring-2 focus-visible:ring-teal-500/20 focus-visible:ring-offset-0 focus-visible:border-teal-500"
                             />
                         </div>
                         <div className="flex-1 min-w-0">
-                            <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
+                            <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                                 Max
                             </label>
                             <Input
@@ -317,7 +367,7 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
                                 placeholder="Any"
                                 value={filters.maxPrice || ""}
                                 onChange={(e) => handlePriceChange("max", e.target.value)}
-                                className="h-10 text-sm rounded-xl border-slate-200 dark:border-slate-600"
+                                className="h-10 text-sm rounded-xl bg-slate-50/90 dark:bg-slate-800/90 border-slate-200 dark:border-slate-600 focus-visible:ring-2 focus-visible:ring-teal-500/20 focus-visible:ring-offset-0 focus-visible:border-teal-500"
                             />
                         </div>
                     </div>
@@ -337,6 +387,7 @@ interface FilterSectionProps {
     isExpanded: boolean
     onToggle: () => void
     active: boolean
+    embedded?: boolean
     children: React.ReactNode
 }
 
@@ -345,17 +396,18 @@ const FilterSection: React.FC<FilterSectionProps> = ({
     isExpanded,
     onToggle,
     active,
+    embedded = false,
     children,
 }) => {
     return (
-        <div className="px-4 py-3">
+        <div className={cn(embedded ? "py-3" : "px-4 py-3")}>
             <button
                 type="button"
                 onClick={onToggle}
                 className="w-full flex items-center justify-between gap-2 mb-2.5 group"
             >
                 <div className="flex items-center gap-2 min-w-0">
-                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
                         {title}
                     </h3>
                     {active ? (
@@ -369,7 +421,7 @@ const FilterSection: React.FC<FilterSectionProps> = ({
                     )}
                 />
             </button>
-            {isExpanded ? <div>{children}</div> : null}
+            {isExpanded ? <div className="animate-panel-reveal">{children}</div> : null}
         </div>
     )
 }

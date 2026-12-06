@@ -29,7 +29,14 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
         ? 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80'
         : optimized || hotel.image;
     const bookable = isBookaddisBookableHotel(hotel);
-    const ctaLabel = bookable ? 'Book' : 'Check availability';
+    const ctaLabel = bookable ? 'Book' : 'See rooms';
+    const starCount = Math.min(
+        5,
+        Math.max(
+            0,
+            Math.round(hotel.rating > 5 ? hotel.rating / 2 : hotel.rating || 0),
+        ),
+    );
 
     React.useEffect(() => {
         setImgError(false);
@@ -41,7 +48,7 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                 className="w-full overflow-hidden hover:shadow-lg active:scale-[0.99] transition-all duration-300 border border-gray-100 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer group rounded-2xl"
                 onClick={() => onBook(hotel)}
             >
-                <div className="relative w-full aspect-[4/3] overflow-hidden">
+                <div className="relative w-full aspect-[16/10] sm:aspect-[4/3] overflow-hidden">
                     <Image
                         src={imgSrc}
                         alt={hotel.name}
@@ -50,14 +57,14 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                         className="object-cover transform group-hover:scale-105 transition-transform duration-500"
                         onError={() => setImgError(true)}
                     />
-                    <div className="absolute top-2 left-2 z-10">
+                    <div className="absolute top-2.5 inset-x-2.5 z-10 flex items-center justify-between gap-2 pointer-events-none">
                         <HotelInventoryBadge inventorySource={hotel.inventory_source} />
+                        {hotel.discountPercentage ? (
+                            <span className="bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm ml-auto">
+                                -{hotel.discountPercentage}%
+                            </span>
+                        ) : null}
                     </div>
-                    {hotel.discountPercentage && (
-                        <div className="absolute top-2 right-2 bg-red-500 text-white text-[10px] font-bold px-2 py-1 rounded-lg shadow-sm">
-                            -{hotel.discountPercentage}%
-                        </div>
-                    )}
                 </div>
                 <div className="p-3 sm:p-4 flex flex-col gap-2">
                     <h3 className="text-sm md:text-base font-bold text-gray-900 dark:text-slate-100 line-clamp-2 group-hover:text-teal-600 transition-colors leading-tight">
@@ -81,7 +88,7 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                         <div className="text-right">
                             <div className="text-[10px] text-gray-500 dark:text-slate-400">From</div>
                             <div className="text-sm font-bold text-gray-900 dark:text-slate-100">
-                                {formatCurrency(hotel.price)}<span className="text-xs font-normal text-gray-500 dark:text-slate-400">/night</span>
+                                {formatCurrency(hotel.price, hotel.currency || 'ETB')}<span className="text-xs font-normal text-gray-500 dark:text-slate-400">/night</span>
                             </div>
                         </div>
                     </div>
@@ -118,7 +125,7 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
             )}
             <div className="flex flex-col sm:flex-row h-full">
                 {/* Column 1: Image */}
-                <div className="w-full sm:w-[220px] md:w-[240px] lg:w-[260px] h-48 sm:h-auto relative overflow-hidden shrink-0">
+                <div className="w-full sm:w-[220px] md:w-[240px] lg:w-[260px] h-36 sm:h-auto relative overflow-hidden shrink-0">
                     <Image
                         src={imgSrc}
                         alt={hotel.name}
@@ -127,56 +134,69 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                         className="object-cover transform group-hover:scale-105 transition-transform duration-500"
                         onError={() => setImgError(true)}
                     />
-                    <div className="absolute top-2 left-2 z-10 sm:hidden">
-                        <HotelInventoryBadge inventorySource={hotel.inventory_source} />
+                    <div className="absolute top-2.5 inset-x-2.5 z-10 flex items-center justify-between gap-2 pointer-events-none">
+                        <HotelInventoryBadge inventorySource={hotel.inventory_source} className="sm:hidden" />
+                        {hotel.discountPercentage ? (
+                            <span className="bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm ml-auto">
+                                -{hotel.discountPercentage}%
+                            </span>
+                        ) : null}
                     </div>
-                    {hotel.discountPercentage && (
-                        <div className="absolute top-2 right-2 bg-red-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-sm shadow-sm">
-                            -{hotel.discountPercentage}%
-                        </div>
-                    )}
                 </div>
 
                 {/* Column 2: Info (Center) */}
-                <div className="flex-1 p-3 flex flex-col min-w-0 border-r border-gray-100 dark:border-slate-700">
-                    <div className="flex items-start justify-between gap-2 mb-0.5">
+                <div className="flex-1 p-3 sm:p-3.5 flex flex-col min-w-0 sm:border-r border-gray-100 dark:border-slate-700">
+                    <div className="flex items-start justify-between gap-2 mb-1">
                         <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                                <h3 className="text-sm md:text-base font-bold text-teal-600 hover:underline cursor-pointer truncate">
+                            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap mb-0.5">
+                                <h3 className="text-sm md:text-base font-bold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer truncate">
                                     {hotel.name}
                                 </h3>
                                 <HotelInventoryBadge inventorySource={hotel.inventory_source} className="hidden sm:inline-flex" />
-                                <div className="flex items-center gap-0.5">
-                                    {Array.from({ length: Math.floor(hotel.rating || 0) }).map((_, i) => (
-                                        <Star key={i} className="w-2.5 h-2.5 text-yellow-500 fill-yellow-500" />
-                                    ))}
-                                </div>
+                                {starCount > 0 ? (
+                                    <div className="flex items-center gap-0.5">
+                                        {Array.from({ length: starCount }).map((_, i) => (
+                                            <Star key={i} className="w-2.5 h-2.5 text-amber-500 fill-amber-500" />
+                                        ))}
+                                    </div>
+                                ) : null}
                             </div>
-                            <div className="flex items-center gap-1 text-gray-600 dark:text-slate-400 text-[10px] mb-1.5">
-                                <MapPin className="w-2.5 h-2.5 text-gray-400 dark:text-slate-500 shrink-0" />
+                            <div className="flex items-center gap-1 text-gray-600 dark:text-slate-400 text-[11px] mb-1">
+                                <MapPin className="w-3 h-3 text-gray-400 dark:text-slate-500 shrink-0" />
                                 <span className="truncate underline cursor-pointer">{hotel.location}</span>
                                 {hotel.distance && <span className="text-gray-400 dark:text-slate-500 whitespace-nowrap">• {hotel.distance}</span>}
+                            </div>
+                        </div>
+
+                        {/* Mobile compact score pill in top-right (saves empty bottom whitespace) */}
+                        <div className="sm:hidden flex items-center gap-1.5 shrink-0">
+                            <div className="text-right leading-tight">
+                                <div className="text-[10px] font-bold text-slate-700 dark:text-slate-200">{hotel.reviewWord || 'Very good'}</div>
+                                <div className="text-[9px] text-slate-500 dark:text-slate-400">{hotel.reviews || 0} reviews</div>
+                            </div>
+                            <div className="w-7 h-7 bg-brand-dark text-white rounded-t-md rounded-br-md flex items-center justify-center font-bold text-xs">
+                                {hotel.rating}
                             </div>
                         </div>
                     </div>
 
                     <div className="flex-1">
                         {hotel.roomType && (
-                            <div className="text-[11px] font-semibold text-gray-900 dark:text-slate-100 mb-1">
+                            <div className="text-[11px] font-semibold text-gray-900 dark:text-slate-100 mb-1 line-clamp-1">
                                 {hotel.roomType}
                             </div>
                         )}
 
                         {(hotel.paymentPolicy || hotel.cancellationPolicy) && (
-                            <div className="space-y-1 mb-2">
+                            <div className="space-y-0.5 mb-1.5">
                                 {hotel.paymentPolicy && (
                                     <div className="flex items-start gap-1.5 text-[10px] text-gray-700 dark:text-slate-300">
                                         <Check className="w-3 h-3 text-green-600 mt-0.5 shrink-0" />
-                                        <span className="line-clamp-2">{hotel.paymentPolicy}</span>
+                                        <span className="line-clamp-1 sm:line-clamp-2">{hotel.paymentPolicy}</span>
                                     </div>
                                 )}
                                 {hotel.cancellationPolicy && (
-                                    <div className="flex items-start gap-1.5 text-[10px] text-gray-700 dark:text-slate-300">
+                                    <div className="hidden sm:flex items-start gap-1.5 text-[10px] text-gray-700 dark:text-slate-300">
                                         <Check className="w-3 h-3 text-green-600 mt-0.5 shrink-0" />
                                         <span className="line-clamp-2">{hotel.cancellationPolicy}</span>
                                     </div>
@@ -185,7 +205,7 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                         )}
 
                         {hotel.description && (
-                            <div className="text-[10px] text-gray-700 dark:text-slate-300 leading-normal mb-2">
+                            <div className="hidden sm:block text-[10px] text-gray-700 dark:text-slate-300 leading-normal mb-2">
                                 <p className={showFullDescription ? "" : "line-clamp-2"}>
                                     {hotel.description}
                                 </p>
@@ -201,19 +221,47 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                             </div>
                         )}
 
-                        {/* Amenities/Badges */}
-                        <div className="flex flex-wrap gap-1">
-                            {hotel.badges?.slice(0, 2).map((badge, idx) => (
-                                <span key={idx} className="px-1 py-0.5 bg-green-50 dark:bg-green-950/40 text-green-700 dark:text-green-300 text-[8px] rounded-sm font-bold border border-green-100 dark:border-green-900/50">
-                                    {badge}
+                        {/* Promo / Benefit Badges */}
+                        {hotel.badges && hotel.badges.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5 mt-1">
+                                {hotel.badges.slice(0, 2).map((badge, idx) => (
+                                    <span key={idx} className="px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[10px] rounded-full font-semibold border border-emerald-200/70 dark:border-emerald-900/50">
+                                        {badge}
+                                    </span>
+                                ))}
+                            </div>
+                        ) : null}
+                    </div>
+
+                    {/* Mobile Horizontal Footer: uses full row width + bounded CTA button */}
+                    <div className="sm:hidden mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-end justify-between gap-3">
+                        <div className="min-w-0">
+                            <div className="flex items-baseline gap-1.5 flex-wrap">
+                                <span className="text-base font-extrabold text-gray-900 dark:text-slate-100 leading-none tabular-nums">
+                                    {formatCurrency(hotel.price, hotel.currency || 'ETB')}
                                 </span>
-                            ))}
+                                {hotel.originalPrice && hotel.originalPrice > hotel.price ? (
+                                    <span className="text-[11px] text-red-600 line-through leading-none tabular-nums">
+                                        {formatCurrency(hotel.originalPrice, hotel.currency || 'ETB')}
+                                    </span>
+                                ) : null}
+                            </div>
+                            <div className="text-[10px] text-gray-500 dark:text-slate-400 mt-1 truncate">
+                                {staySummary || '1 night, 2 adults'}
+                                {hotel.priceIncludesTaxes ? ' · incl. taxes' : ''}
+                            </div>
                         </div>
+                        <Button
+                            onClick={(e) => { e.stopPropagation(); onBook(hotel); }}
+                            className="h-9 px-4 w-auto min-w-[84px] bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold shrink-0 shadow-xs"
+                        >
+                            {ctaLabel}
+                        </Button>
                     </div>
                 </div>
 
-                {/* Column 3: Review & Price (Right) */}
-                <div className="w-full sm:w-[140px] md:w-[160px] lg:w-[180px] p-3 flex flex-col justify-between items-end bg-gray-50/20 dark:bg-slate-800/50 shrink-0">
+                {/* Column 3: Desktop Review & Price (Right) */}
+                <div className="hidden sm:flex w-full sm:w-[155px] md:w-[170px] lg:w-[185px] p-3 flex-col justify-between items-end bg-gray-50/30 dark:bg-slate-800/50 shrink-0">
                     <div className="flex items-center gap-2 text-right">
                         <div>
                             <div className="text-[11px] font-bold text-gray-900 dark:text-slate-100 leading-tight">{hotel.reviewWord || 'Exceptional'}</div>
@@ -228,14 +276,14 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                         <div className="text-[9px] text-gray-500 dark:text-slate-400 mb-0.5">Price from</div>
                         <div className="flex flex-col items-end">
                             {hotel.originalPrice && hotel.originalPrice > hotel.price && (
-                                <span className="text-[9px] text-red-600 line-through leading-none mb-0.5">
-                                    {formatCurrency(hotel.originalPrice)}
+                                <span className="text-[10px] text-red-600 line-through leading-none mb-0.5">
+                                    {formatCurrency(hotel.originalPrice, hotel.currency || 'ETB')}
                                 </span>
                             )}
                             <div className="text-base font-bold text-gray-900 dark:text-slate-100 leading-none">
-                                {formatCurrency(hotel.price)}
+                                {formatCurrency(hotel.price, hotel.currency || 'ETB')}
                             </div>
-                            <div className="text-[8px] text-gray-500 dark:text-slate-400 mt-0.5">
+                            <div className="text-[9px] text-gray-500 dark:text-slate-400 mt-1">
                                 {staySummary || '1 night, 2 adults'}
                             </div>
                             {hotel.priceIncludesTaxes && (
@@ -244,7 +292,7 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                         </div>
                         <Button
                             onClick={(e) => { e.stopPropagation(); onBook(hotel); }}
-                            className="w-full mt-2 h-8 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition-all"
+                            className="w-full mt-2 h-8.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition-all"
                         >
                             {ctaLabel}
                         </Button>

@@ -62,7 +62,7 @@ export function FeaturedHotels() {
     return (
       <section>
         <div className="h-8 w-64 bg-gray-100 animate-pulse rounded mb-8" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5 lg:gap-6">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="h-[400px] bg-gray-50 animate-pulse rounded-xl" />
           ))}
@@ -82,7 +82,7 @@ export function FeaturedHotels() {
         subtitle="Experience world-class hospitality in the heart of Addis Ababa."
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5 lg:gap-6">
         {featuredHotels.map((hotel, index) => {
           const isSaved = currentTrip.some((item) => item.details?.id === hotel.id);
           const isDirectUuid =
@@ -119,10 +119,10 @@ export function FeaturedHotels() {
           return (
             <div
               key={hotel.id}
-              className="group cursor-pointer flex flex-col h-full bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden"
+              className="group cursor-pointer flex flex-col h-full bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm hover:shadow-md transition-all duration-300 overflow-hidden"
               onClick={() => handleBook(hotel.id)}
             >
-              <div className="relative aspect-[4/3] overflow-hidden bg-slate-100">
+              <div className="relative h-36 sm:h-auto sm:aspect-[4/3] overflow-hidden bg-slate-100 dark:bg-slate-800">
                 <Image
                   src={imgSrc}
                   alt={hotel.name}
@@ -133,7 +133,7 @@ export function FeaturedHotels() {
                   loading={index === 0 ? 'eager' : 'lazy'}
                   className="object-cover transition-transform duration-500 group-hover:scale-105"
                 />
-                <div className="absolute top-3 right-3">
+                <div className="absolute top-2.5 right-2.5">
                   <Popover
                     isOpen={savedHotelId === hotel.id}
                     onOpenChange={(open) => !open && setSavedHotelId(null)}
@@ -141,13 +141,14 @@ export function FeaturedHotels() {
                       <button
                         type="button"
                         onClick={(e) => handleHeartClick(e, hotel)}
-                        className={`p-2 backdrop-blur-sm rounded-full transition-all ${
+                        aria-label={isSaved ? 'Remove saved hotel' : 'Save hotel'}
+                        className={`p-1.5 sm:p-2 backdrop-blur-sm rounded-full transition-all shadow-xs ${
                           isSaved
                             ? 'bg-red-50 text-red-500'
-                            : 'bg-white/80 text-gray-600 hover:text-red-500'
+                            : 'bg-white/85 text-gray-600 hover:text-red-500'
                         }`}
                       >
-                        <Heart className={`w-5 h-5 ${isSaved ? 'fill-current' : ''}`} />
+                        <Heart className={`w-4 h-4 sm:w-5 sm:h-5 ${isSaved ? 'fill-current' : ''}`} />
                       </button>
                     }
                     content={
@@ -160,39 +161,44 @@ export function FeaturedHotels() {
                   />
                 </div>
               </div>
-              <div className="p-4 flex flex-col flex-1">
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <h3 className="font-bold text-brand-dark line-clamp-2 group-hover:text-brand-primary transition-colors">
+              <div className="p-3 sm:p-4 flex flex-col flex-1 gap-2">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-sm sm:text-base font-bold text-brand-dark dark:text-slate-100 line-clamp-1 sm:line-clamp-2 group-hover:text-brand-primary transition-colors">
                     {hotel.name}
                   </h3>
                 </div>
 
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="bg-brand-primary text-white text-xs font-bold px-1.5 py-1 rounded">
+                <div className="flex items-center gap-2">
+                  <div className="bg-brand-primary text-white text-[11px] sm:text-xs font-bold px-1.5 py-0.5 rounded">
                     {Number(hotel.rating || 0).toFixed(1)}
                   </div>
-                  <div className="text-xs">
-                    <span className="font-bold text-gray-900">
+                  <div className="text-[11px] sm:text-xs truncate">
+                    <span className="font-bold text-gray-900 dark:text-slate-100">
                       {hotel.reviewWord || 'Excellent'}
                     </span>
-                    <span className="text-gray-500 ml-1">
-                      · {hotel.reviews} reviews
-                    </span>
+                    {hotel.reviews ? (
+                      <span className="text-gray-500 dark:text-slate-400 ml-1">
+                        · {hotel.reviews} {Number(hotel.reviews) === 1 ? 'review' : 'reviews'}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
 
-                <div className="mt-auto pt-4 flex flex-col items-end">
-                  <span className="text-xs text-gray-500">Starting from</span>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-xl font-bold text-brand-primary tabular-nums">
+                <div className="mt-auto pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-end justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-[10px] sm:text-xs text-gray-500 dark:text-slate-400 block">Starting from</span>
+                    <span className="text-base sm:text-xl font-extrabold text-brand-primary tabular-nums truncate block">
                       {priceLabel}
                     </span>
+                    {currency === 'USD' ? (
+                      <span className="text-[10px] text-slate-400 block">
+                        Shown in ETB (CBE FX)
+                      </span>
+                    ) : null}
                   </div>
-                  {currency === 'USD' ? (
-                    <span className="text-[10px] text-slate-400 mt-0.5">
-                      Shown in ETB (CBE FX)
-                    </span>
-                  ) : null}
+                  <span className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 text-xs font-bold shrink-0 group-hover:bg-brand-primary group-hover:text-white transition-colors">
+                    View stay
+                  </span>
                 </div>
               </div>
             </div>

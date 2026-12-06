@@ -99,121 +99,159 @@ export const Header: React.FC = () => {
 
                     {/* Mobile Menu Button */}
                     <button
+                        type="button"
+                        aria-label={isMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                        aria-expanded={isMenuOpen}
                         className={clsx(
-                            'md:hidden p-2 rounded-full transition-colors',
+                            'md:hidden h-9 w-9 grid place-items-center rounded-xl transition-colors',
                             isTransparentPage && !showSolidHeader
                                 ? 'text-white hover:bg-white/20'
                                 : 'text-brand-dark dark:text-slate-100 hover:bg-gray-100 dark:hover:bg-slate-800'
                         )}
                         onClick={() => setIsMenuOpen(!isMenuOpen)}
                     >
-                        {isMenuOpen ? <X /> : <Menu />}
+                        {isMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
                     </button>
                 </div >
             </div >
 
-            {/* Mobile Menu - animated expand/collapse */}
+            {/* Mobile Menu - compact scrollable drawer + bounded buttons */}
             <AnimatePresence>
                 {isMenuOpen && (
                     <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={{ duration: 0.25, ease: 'easeInOut' }}
-                        className="md:hidden bg-white dark:bg-slate-950 border-t border-gray-100 dark:border-slate-800 py-4 px-4 shadow-lg absolute w-full z-[70] overflow-hidden"
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.2, ease: 'easeOut' }}
+                        className="md:hidden bg-white dark:bg-slate-950 border-t border-gray-100 dark:border-slate-800 py-3 px-3 shadow-xl absolute left-0 right-0 top-full z-[70] max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain"
                     >
-                        <div className="md:hidden pb-3 mb-3 border-b border-gray-100 dark:border-slate-800">
+                        <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-gray-100 dark:border-slate-800">
                             <HeaderLanguageSwitch transparentLight={false} />
+                            {user ? (
+                                <span className="text-xs font-semibold text-brand-dark dark:text-slate-200 truncate max-w-[55%]">
+                                    {t('header.hi')}, {user.name}
+                                </span>
+                            ) : null}
                         </div>
-                        <nav className="flex flex-col gap-2">
+
+                        <nav aria-label="Mobile navigation" className="grid grid-cols-2 gap-1.5">
                             <Link
                                 href="/"
                                 className={clsx(
-                                    'flex items-center gap-3 px-4 py-3 rounded-xl transition-colors font-medium',
+                                    'flex items-center gap-2 px-3 py-2 rounded-xl transition-colors text-xs font-semibold',
                                     pathname === '/'
-                                        ? 'bg-teal-100 text-teal-600'
-                                        : 'text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800'
+                                        ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800'
+                                        : 'text-gray-700 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800 border border-transparent'
                                 )}
                                 onClick={() => setIsMenuOpen(false)}
                             >
-                                <Home className="w-5 h-5" />
-                                {t('nav.home')}
+                                <Home className="w-4 h-4 shrink-0" />
+                                <span className="truncate">{t('nav.home')}</span>
                             </Link>
                             {navItems.map((item) => (
                                 <Link
                                     key={item.name}
                                     href={item.path}
                                     className={clsx(
-                                        'flex items-center gap-3 px-4 py-3 rounded-xl transition-colors font-medium',
+                                        'flex items-center gap-2 px-3 py-2 rounded-xl transition-colors text-xs font-semibold',
                                         isActive(item.path)
-                                            ? 'bg-teal-100 text-teal-600'
-                                            : 'text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800'
+                                            ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800'
+                                            : 'text-gray-700 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800 border border-transparent'
                                     )}
                                     onClick={() => setIsMenuOpen(false)}
                                 >
-                                    <item.icon className="w-5 h-5" />
-                                    {item.name}
+                                    <item.icon className="w-4 h-4 shrink-0" />
+                                    <span className="truncate">{item.name}</span>
                                 </Link>
                             ))}
                             {user?.role !== 'hotel_admin' && user?.role !== 'hotel_staff' && (
                                 <Link
                                     href="/trips"
                                     className={clsx(
-                                        'flex items-center gap-3 px-4 py-3 rounded-xl transition-colors font-medium',
+                                        'flex items-center gap-2 px-3 py-2 rounded-xl transition-colors text-xs font-semibold',
                                         pathname === '/trips' || pathname === '/dashboard' || pathname?.startsWith('/dashboard/')
-                                            ? 'bg-teal-100 text-teal-600'
-                                            : 'text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800'
+                                            ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800'
+                                            : 'text-gray-700 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800 border border-transparent'
                                     )}
                                     onClick={() => setIsMenuOpen(false)}
                                 >
-                                    <Briefcase className="w-5 h-5" />
-                                    {t('nav.myTrips')}
+                                    <Briefcase className="w-4 h-4 shrink-0" />
+                                    <span className="truncate">{t('nav.myTrips')}</span>
                                 </Link>
                             )}
-                            <div className="flex flex-col gap-3 mt-4 pt-4 border-t border-gray-100 dark:border-slate-800">
-                                {user ? (
-                                    <>
-                                        <div className="px-4 py-2 text-sm font-medium text-brand-dark dark:text-slate-100">{t('header.hi')}, {user.name}</div>
-                                        <Link href="/profile" className="flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800 font-medium" onClick={() => setIsMenuOpen(false)}>
-                                            <User className="w-5 h-5 shrink-0" />
-                                            {t('nav.profile')}
+                        </nav>
+
+                        <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-slate-800 space-y-2">
+                            {user ? (
+                                <>
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                        <Link
+                                            href="/profile"
+                                            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-gray-700 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800"
+                                            onClick={() => setIsMenuOpen(false)}
+                                        >
+                                            <User className="w-4 h-4 shrink-0" />
+                                            <span className="truncate">{t('nav.profile')}</span>
                                         </Link>
-                                        <Link href="/settings" className="flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800 font-medium" onClick={() => setIsMenuOpen(false)}>
-                                            <Settings className="w-5 h-5 shrink-0" />
-                                            {t('nav.settings')}
+                                        <Link
+                                            href="/settings"
+                                            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-gray-700 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800"
+                                            onClick={() => setIsMenuOpen(false)}
+                                        >
+                                            <Settings className="w-4 h-4 shrink-0" />
+                                            <span className="truncate">{t('nav.settings')}</span>
                                         </Link>
+                                    </div>
+                                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                                         {canAccessAdmin(user) && (
                                             <Link href="/admin" onClick={() => setIsMenuOpen(false)}>
-                                                <Button variant="outline" className="w-full justify-center">{t('nav.dashboard')}</Button>
+                                                <Button variant="outline" size="sm" className="h-9 px-3.5 rounded-xl text-xs font-bold">
+                                                    {t('nav.dashboard')}
+                                                </Button>
                                             </Link>
                                         )}
                                         {!canAccessAdmin(user) && canAccessHotelPortal(user) && (
                                             <Link href="/admin/hotel" onClick={() => setIsMenuOpen(false)}>
-                                                <Button variant="outline" className="w-full justify-center">Hotel Extranet</Button>
+                                                <Button variant="outline" size="sm" className="h-9 px-3.5 rounded-xl text-xs font-bold">
+                                                    Hotel Extranet
+                                                </Button>
                                             </Link>
                                         )}
-                                        <Button variant="ghost" className="w-full justify-center text-red-600 hover:text-red-700 hover:bg-red-50" onClick={() => { logout(); setIsMenuOpen(false); }}>{t('common.signOut')}</Button>
-                                    </>
-                                ) : (
-                                    <>
-                                        <Link
-                                            href="/profile"
-                                            className="flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800 font-medium"
-                                            onClick={() => setIsMenuOpen(false)}
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-9 px-3.5 rounded-xl text-xs font-bold text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
+                                            onClick={() => { logout(); setIsMenuOpen(false); }}
                                         >
-                                            <User className="w-5 h-5 shrink-0" />
-                                            {t('nav.profile')}
-                                        </Link>
+                                            {t('common.signOut')}
+                                        </Button>
+                                    </div>
+                                </>
+                            ) : (
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <Link
+                                        href="/profile"
+                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-gray-700 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800"
+                                        onClick={() => setIsMenuOpen(false)}
+                                    >
+                                        <User className="w-4 h-4 shrink-0" />
+                                        <span>{t('nav.profile')}</span>
+                                    </Link>
+                                    <div className="flex items-center gap-2 ml-auto">
                                         <Link href={buildSignInHref(currentPath, '/signin')} onClick={() => setIsMenuOpen(false)}>
-                                            <Button variant="outline" className="w-full justify-center">{t('common.signIn')}</Button>
+                                            <Button variant="outline" size="sm" className="h-9 px-3.5 rounded-xl text-xs font-bold">
+                                                {t('common.signIn')}
+                                            </Button>
                                         </Link>
                                         <Link href={buildSignInHref(currentPath, '/signup')} onClick={() => setIsMenuOpen(false)}>
-                                            <Button className="w-full justify-center">{t('common.signUp')}</Button>
+                                            <Button size="sm" className="h-9 px-3.5 rounded-xl text-xs font-bold">
+                                                {t('common.signUp')}
+                                            </Button>
                                         </Link>
-                                    </>
-                                )}
-                            </div>
-                        </nav>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
                     </motion.div>
                 )}
             </AnimatePresence>

@@ -1,29 +1,20 @@
-import { NextResponse } from 'next/server';
-import { API_CONFIG, API_ENDPOINTS, getApiHeaders } from '@/lib/api-config';
+import { API_CONFIG, API_ENDPOINTS } from '@/lib/api-config';
 import { assertHotelDetailAccess } from '@/lib/hotel-public-api-guard';
-import axios from 'axios';
+import { proxyRapidApiHotelGet } from '@/lib/rapidapi-hotel-client';
 
 export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
-    const guarded = assertHotelDetailAccess(request, searchParams.get('hotelId'));
+    const guarded = assertHotelDetailAccess(request, searchParams.get('hotelId'), 'data');
     if (!guarded.ok) return guarded.response;
     const hotelId = guarded.hotelId;
 
-    try {
-        const options = {
-            method: 'GET',
-            url: `https://${API_CONFIG.RAPIDAPI_HOST}${API_ENDPOINTS.HOTELS.DETAILS}`,
-            params: {
-                hotel_id: hotelId,
-                locale: 'en-gb'
-            },
-            headers: getApiHeaders(),
-        };
-
-        const response = await axios.request(options);
-        return NextResponse.json(response.data);
-    } catch (error: any) {
-        console.error('Error fetching hotel details:', error.message);
-        return NextResponse.json({ error: 'Failed to fetch hotel details' }, { status: 500 });
-    }
+    return proxyRapidApiHotelGet({
+        url: `https://${API_CONFIG.RAPIDAPI_HOST}${API_ENDPOINTS.HOTELS.DETAILS}`,
+        params: {
+            hotel_id: hotelId,
+            locale: 'en-gb',
+        },
+        cacheKey: `data:${hotelId}`,
+        errorMessage: 'Failed to fetch hotel details',
+    });
 }
