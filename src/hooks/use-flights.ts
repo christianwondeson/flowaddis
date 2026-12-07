@@ -39,7 +39,7 @@ export function useFlights({
     priceRange,
     airlines,
     segments,
-    currency = 'USD',
+    currency = 'ETB',
 }: UseFlightsParams) {
     const fromId = fromCode;
     const toId = toCode;
@@ -96,6 +96,12 @@ export function useFlights({
                 hasNextPage: Boolean(data.hasNextPage),
                 searchPath: data.searchPath as string | undefined,
                 aggregation: data.aggregation || data.resultSetMetaData || null,
+                fx: (data.fx ?? null) as {
+                    etbPerUsd: number;
+                    source: string;
+                    fetchedAt: string;
+                    currency: 'ETB';
+                } | null,
             };
         },
         enabled: Boolean(
@@ -120,7 +126,7 @@ export function useFlightLocations(query: string) {
     });
 }
 
-export function useFlightDetail(selectionKey?: string, currencyCode: string = 'USD') {
+export function useFlightDetail(selectionKey?: string, currencyCode: string = 'ETB') {
     return useQuery({
         queryKey: ['flight-detail', selectionKey, currencyCode],
         queryFn: async () => {
@@ -135,7 +141,7 @@ export function useFlightDetail(selectionKey?: string, currencyCode: string = 'U
     });
 }
 
-export function useFlightSeatMap(offerToken?: string, currencyCode: string = 'USD') {
+export function useFlightSeatMap(offerToken?: string, currencyCode: string = 'ETB') {
     return useQuery({
         queryKey: ['flight-seatmap', offerToken, currencyCode],
         queryFn: async () => {

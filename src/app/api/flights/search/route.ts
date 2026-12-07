@@ -5,6 +5,8 @@ import {
     buildFlightSearchParams,
     normalizeFlightSearchResponse,
 } from '@/lib/flights/booking-com-v1';
+import { convertFlightSearchResponseToEtb } from '@/lib/flights/flight-fx';
+import { fetchLiveEtbQuote } from '@/lib/currency-utils';
 
 export async function GET(request: Request) {
     const missingKey = rapidApiMissingResponse('Flight search');
@@ -24,7 +26,8 @@ export async function GET(request: Request) {
     const adults = searchParams.get('adults') || '1';
     const rawChildren = searchParams.get('children') || searchParams.get('children_ages') || undefined;
     const page = searchParams.get('page') || searchParams.get('page_number') || '0';
-    const currency = searchParams.get('currency') || 'USD';
+    const currency = (searchParams.get('currency') || 'ETB').toUpperCase();
+    const upstreamCurrency = currency === 'ETB' ? 'USD' : currency;
     const flightType = (searchParams.get('flightType') || (returnDate ? 'ROUNDTRIP' : 'ONEWAY')).toUpperCase();
     const cabinClass = searchParams.get('cabinClass') || 'ECONOMY';
     const orderBy = searchParams.get('orderBy') || 'BEST';
@@ -58,7 +61,7 @@ export async function GET(request: Request) {
             children: rawChildren,
             cabinClass,
             orderBy,
-            currency,
+            currency: upstreamCurrency,
             page,
             stops: numberOfStops,
             nonstopOnly: nonstopFlightsOnly === 'true' || nonstopFlightsOnly === '1',
@@ -66,20 +69,28 @@ export async function GET(request: Request) {
         });
 
         const url = `${API_CONFIG.FLIGHTS_BASE_URL}${API_ENDPOINTS.FLIGHTS.SEARCH}`;
-        const response = await axios.get(url, {
-            params,
-            headers: getApiHeaders(API_CONFIG.FLIGHTS_HOST),
-            timeout: 20_000,
-        });
+        const [response, fxQuote] = await Promise.all([
+            axios.get(url, {
+                params,
+                headers: getApiHeaders(API_CONFIG.FLIGHTS_HOST),
+                timeout: 20_000,
+            }),
+            currency === 'ETB' ? fetchLiveEtbQuote() : Promise.resolve(null),
+        ]);
 
         const normalized = normalizeFlightSearchResponse(response.data, {
-            currency,
+            currency: upstreamCurrency,
             page: Number(page) || 0,
             airlinesFilter: airlines,
         });
 
+        const payload =
+            currency === 'ETB' && fxQuote
+                ? convertFlightSearchResponseToEtb(normalized, fxQuote)
+                : normalized;
+
         return NextResponse.json({
-            ...normalized,
+            ...payload,
             mock: false,
         });
     } catch (error: unknown) {

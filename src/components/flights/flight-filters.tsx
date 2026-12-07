@@ -37,7 +37,7 @@ export function FlightFilters({
     cabinClass,
     selectedAirline,
     airlines = [],
-    currency = 'USD',
+    currency = 'ETB',
     onChangeStops,
     onChangeCabin,
     onChangeAirline,

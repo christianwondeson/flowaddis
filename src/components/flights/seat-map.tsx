@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { useFlightSeatMap } from '@/hooks/use-flights';
 import { formatCurrency } from '@/lib/currency';
+import { useEtbUsdRate } from '@/hooks/use-etb-usd-rate';
+import { usdToEtbDisplay } from '@/lib/etb-usd';
 import { Plane, Info, CheckCircle2, XCircle } from 'lucide-react';
 
 interface SeatMapProps {
@@ -11,8 +13,9 @@ interface SeatMapProps {
     onSelectSeat?: (seat: any) => void;
 }
 
-export function SeatMap({ offerToken, currencyCode = 'USD', onSelectSeat }: SeatMapProps) {
+export function SeatMap({ offerToken, currencyCode = 'ETB', onSelectSeat }: SeatMapProps) {
     const { data: seatMapData, isLoading, error } = useFlightSeatMap(offerToken, currencyCode);
+    const { etbPerUsd } = useEtbUsdRate();
     const [selectedSeat, setSelectedSeat] = useState<any>(null);
 
     if (isLoading) {
@@ -134,7 +137,14 @@ export function SeatMap({ offerToken, currencyCode = 'USD', onSelectSeat }: Seat
                                                 >
                                                     {isAvailable && !isSelected && (
                                                         <div className="absolute -top-12 left-1/2 -translate-x-1/2 bg-brand-dark text-white text-[10px] font-bold px-2 py-1 rounded opacity-0 group-hover/seat:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-20">
-                                                            {formatCurrency(seat.priceBreakdown.total.units, seat.priceBreakdown.total.currencyCode || currencyCode)}
+                                                            {(() => {
+                                                                const rawCur = String(seat.priceBreakdown.total.currencyCode || currencyCode).toUpperCase();
+                                                                const rawAmt = Number(seat.priceBreakdown.total.units) || 0;
+                                                                if (rawCur === 'USD' && String(currencyCode).toUpperCase() === 'ETB') {
+                                                                    return formatCurrency(usdToEtbDisplay(rawAmt, etbPerUsd), 'ETB');
+                                                                }
+                                                                return formatCurrency(rawAmt, rawCur);
+                                                            })()}
                                                         </div>
                                                     )}
                                                     <div className={`w-6 h-7 rounded-t-md border-t-2 ${isSelected ? 'border-white/40' : 'border-gray-100'}`}></div>

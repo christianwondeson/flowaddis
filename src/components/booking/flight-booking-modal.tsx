@@ -11,7 +11,7 @@ import { PaymentForm } from './payment-form';
 import { motion, AnimatePresence } from 'framer-motion';
 import { formatCurrency } from '@/lib/currency';
 import { useEtbUsdRate } from '@/hooks/use-etb-usd-rate';
-import { usdToEtbDisplay } from '@/lib/etb-usd';
+import { etbToUsdDisplay, usdToEtbDisplay } from '@/lib/etb-usd';
 import { useTripStore } from '@/store/trip-store';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useForm } from 'react-hook-form';
@@ -78,6 +78,19 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
     const { addToTrip, checkoutTrip, currentTrip } = useTripStore();
     const { user } = useAuth();
     const { etbPerUsd } = useEtbUsdRate();
+    const rawFlightCurrency = String(flightData?.price?.currency || 'ETB').toUpperCase();
+    const flightFxRate =
+        typeof flightData?.price?.fxEtbPerUsd === 'number' && flightData.price.fxEtbPerUsd > 0
+            ? flightData.price.fxEtbPerUsd
+            : etbPerUsd;
+    const isUsdInput = rawFlightCurrency === 'USD';
+    const etbPrice = isUsdInput ? usdToEtbDisplay(price, flightFxRate) : price;
+    const usdPrice = isUsdInput
+        ? price
+        : typeof flightData?.price?.amountUsd === 'number' && flightData.price.amountUsd > 0
+          ? flightData.price.amountUsd
+          : etbToUsdDisplay(etbPrice, flightFxRate);
+    const displayCurrency = isUsdInput ? 'ETB' : rawFlightCurrency || 'ETB';
     const [step, setStep] = useState<'form' | 'payment' | 'receipt'>('form');
     const [bookingData, setBookingData] = useState<any>(null);
 
@@ -171,8 +184,8 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
         const settledAmount =
             typeof result.amount === 'number' && result.amount > 0
                 ? result.amount
-                : price;
-        const settledCurrency = result.currency || (isLocal ? 'ETB' : 'USD');
+                : etbPrice;
+        const settledCurrency = result.currency || displayCurrency;
 
         if (currentTrip.length === 0) {
             addToTrip({
@@ -284,11 +297,11 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
                                     <h3 className="font-bold text-brand-dark text-base sm:text-lg mb-1">{serviceName}</h3>
                                     <div className="flex flex-wrap items-baseline gap-2">
                                         <p className="text-brand-primary font-extrabold text-xl sm:text-2xl">
-                                            {formatCurrency(price, flightData?.price?.currency || 'USD')}
+                                            {formatCurrency(etbPrice, displayCurrency)}
                                         </p>
-                                        {String(flightData?.price?.currency || 'USD').toUpperCase() === 'USD' && price > 0 && (
+                                        {displayCurrency === 'ETB' && usdPrice > 0 && (
                                             <span className="text-xs font-semibold text-slate-500">
-                                                (≈ {formatCurrency(usdToEtbDisplay(price, etbPerUsd), 'ETB')})
+                                                (≈ {formatCurrency(usdPrice, 'USD')})
                                             </span>
                                         )}
                                     </div>
@@ -371,14 +384,16 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
 
                         {step === 'payment' && (
                             <PaymentForm
-                                amount={price}
+                                amount={etbPrice}
+                                amountUsd={usdPrice > 0 ? usdPrice : undefined}
+                                fxEtbPerUsd={flightFxRate}
                                 onSuccess={handlePaymentSuccess}
                                 onCancel={() => setStep('form')}
                                 isLocal={isLocal}
                                 bookingType="flight"
                                 source="rapidapi"
                                 externalItemId={flightOfferToken}
-                                currencyCode={flightData?.price?.currency || 'USD'}
+                                currencyCode={displayCurrency}
                                 externalSnapshot={{
                                     serviceName,
                                     type: 'flight',
@@ -390,6 +405,10 @@ export const FlightBookingModal: React.FC<FlightBookingModalProps> = ({
                                     customerName: (bookingData as FlightBookingFormData | null)?.name,
                                     email: (bookingData as FlightBookingFormData | null)?.email,
                                     phone: (bookingData as FlightBookingFormData | null)?.phone,
+                                    listing_currency: displayCurrency,
+                                    listing_amount: etbPrice,
+                                    ...(usdPrice > 0 ? { amount_usd: usdPrice } : {}),
+                                    ...(flightFxRate > 0 ? { fx_etb_per_usd: flightFxRate } : {}),
                                     ...(scannedIdentity ? { identityScan: scannedIdentity } : {}),
                                 }}
                                 customerPhone={(bookingData as FlightBookingFormData | null)?.phone}

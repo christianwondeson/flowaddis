@@ -73,7 +73,7 @@ function FlightsPageContent() {
     const qpAdults = Number(search.get('adults') || '1') || 1;
     const qpChildren = Number(search.get('children') || '0') || 0;
     const qpOrderBy = search.get('orderBy') || 'BEST';
-    const qpCurrency = search.get('currency') || 'USD';
+    const qpCurrency = search.get('currency') || 'ETB';
 
     // Search State (UI strings)
     const [fromCode, setFromCode] = useState(getLocationName(qpFrom));
@@ -410,8 +410,13 @@ function FlightsPageContent() {
                                             : t('flightSearch.resultsAvailable', { count: totalFlights })}
                                     </h2>
                                     {!isLoading && displayFlights.length > 0 && (
-                                        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                                            {t('flightSearch.showingResults', { from: fromCode, to: toCode })}
+                                        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                            <span>{t('flightSearch.showingResults', { from: fromCode, to: toCode })}</span>
+                                            {Number(flightsData?.fx?.etbPerUsd) > 0 && (
+                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/60 tabular-nums">
+                                                    1 USD ≈ {Number(flightsData?.fx?.etbPerUsd).toFixed(2)} ETB
+                                                </span>
+                                            )}
                                         </p>
                                     )}
                                 </div>
@@ -587,11 +592,11 @@ function FlightsPageContent() {
                                         </div>
 
                                         {/* Price & Actions Section */}
-                                        <div className="md:w-48 lg:w-52 bg-gray-50/60 dark:bg-slate-800/50 border-t md:border-t-0 md:border-l border-gray-100 dark:border-slate-700 p-3 sm:p-4 md:p-5 flex flex-row md:flex-col items-center justify-between md:justify-center gap-2.5 sm:gap-3">
+                                        <div className="md:w-52 lg:w-56 bg-gray-50/60 dark:bg-slate-800/50 border-t md:border-t-0 md:border-l border-gray-100 dark:border-slate-700 p-3 sm:p-4 md:p-5 flex flex-row md:flex-col items-center justify-between md:justify-center gap-2.5 sm:gap-3">
                                             <div className="text-left md:text-center min-w-0">
                                                 <div className="text-[10px] sm:text-[11px] text-gray-500 dark:text-slate-400 mb-0.5">{t('flightSearch.priceFrom')}</div>
-                                                <div className="text-lg sm:text-xl md:text-2xl font-black text-brand-primary tabular-nums truncate">
-                                                    {formatCurrency(flight.price?.amount || 0, flight.price?.currency || searchParams.currency || 'USD')}
+                                                <div className="text-base sm:text-lg md:text-xl font-black text-brand-primary tabular-nums whitespace-nowrap">
+                                                    {formatCurrency(flight.price?.amount || 0, flight.price?.currency || searchParams.currency || 'ETB')}
                                                 </div>
                                                 <div className="text-[9px] sm:text-[10px] text-gray-400 dark:text-slate-500 uppercase font-semibold tracking-wider">{t('flightSearch.inclTaxesFees')}</div>
                                             </div>
@@ -782,7 +787,7 @@ function FlightsPageContent() {
                                         {showSeatMap ? (
                                             <SeatMap
                                                 offerToken={detailKey!}
-                                                currencyCode={searchParams.currency || 'USD'}
+                                                currencyCode={searchParams.currency || 'ETB'}
                                             />
                                         ) : (
                                             <FlightDetails detail={flightDetail?.detail?.data || flightDetail?.detail} />
@@ -809,6 +814,9 @@ function FlightsPageContent() {
                                                             ? {
                                                                 amount: latestDetail.fareSummary.total,
                                                                 currency: latestDetail.fareSummary.currencyCode,
+                                                                amountUsd: latestDetail.fareSummary.totalUsd ?? selectedFlight.price?.amountUsd,
+                                                                fxEtbPerUsd: latestDetail.fareSummary.fxEtbPerUsd ?? selectedFlight.price?.fxEtbPerUsd,
+                                                                fxSource: latestDetail.fareSummary.fxSource ?? selectedFlight.price?.fxSource,
                                                             }
                                                             : selectedFlight.price,
                                                     }

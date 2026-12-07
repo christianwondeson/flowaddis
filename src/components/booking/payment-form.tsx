@@ -51,6 +51,10 @@ const USE_MPGS_CHECKOUT = process.env.NEXT_PUBLIC_MPGS_ENABLED === 'true';
 
 interface PaymentFormProps {
     amount: number;
+    /** Raw USD listing price when `amount` was already converted to ETB for display. */
+    amountUsd?: number;
+    /** FX rate (ETB per 1 USD) used to derive `amount` from `amountUsd`. */
+    fxEtbPerUsd?: number;
     onSuccess: (result: PaymentSuccessResult) => void;
     onCancel: () => void;
     isLocal?: boolean; // New prop to determine if local methods (Telebirr/CBE) should be shown
@@ -96,6 +100,8 @@ export function detectEthiopianVisitor(locale: string): boolean {
 
 export const PaymentForm: React.FC<PaymentFormProps> = ({
     amount,
+    amountUsd,
+    fxEtbPerUsd,
     onSuccess,
     onCancel,
     isLocal = true,
@@ -297,13 +303,29 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({
               ? 'USD'
               : currencyCode || 'USD';
     const listingIsEtb = String(currencyCode || '').toUpperCase() === 'ETB';
-    const effectiveFxRate = quotedFxPerUsd ?? livePublicFx;
+    const snapshotUsd = Number(
+        externalSnapshot?.amount_usd ?? externalSnapshot?.price_usd,
+    );
+    const explicitUsd =
+        typeof amountUsd === 'number' && Number.isFinite(amountUsd) && amountUsd > 0
+            ? amountUsd
+            : Number.isFinite(snapshotUsd) && snapshotUsd > 0
+              ? snapshotUsd
+              : undefined;
+    const snapshotFx = Number(externalSnapshot?.fx_etb_per_usd);
+    const explicitFx =
+        typeof fxEtbPerUsd === 'number' && Number.isFinite(fxEtbPerUsd) && fxEtbPerUsd > 0
+            ? fxEtbPerUsd
+            : Number.isFinite(snapshotFx) && snapshotFx > 0
+              ? snapshotFx
+              : undefined;
+    const effectiveFxRate = quotedFxPerUsd ?? explicitFx ?? livePublicFx;
     // ETB listings convert dynamically via live FX rate; USD listings convert via live/quoted FX rate.
     const localFallbackEtb = listingIsEtb
         ? amount
         : usdToEtbDisplay(amount, effectiveFxRate);
     const cardUsdAmount = listingIsEtb
-        ? etbToUsdDisplay(amount, effectiveFxRate)
+        ? explicitUsd ?? etbToUsdDisplay(amount, effectiveFxRate)
         : amount;
     const displayAmount =
         method === 'telebirr' || method === 'cbebirr'

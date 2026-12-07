@@ -6,6 +6,8 @@ import {
     isOfferExpiredUpstreamError,
     normalizeFlightDetailResponse,
 } from '@/lib/flights/offer-details';
+import { convertFlightDetailToEtb } from '@/lib/flights/flight-fx';
+import { fetchLiveEtbQuote } from '@/lib/currency-utils';
 
 export async function GET(request: Request) {
     const missingKey = rapidApiMissingResponse('Flight details');
@@ -13,7 +15,8 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const selectionKey = searchParams.get('selectionKey');
-    const currencyCode = (searchParams.get('currency_code') || searchParams.get('currency') || 'USD').toUpperCase();
+    const currencyCode = (searchParams.get('currency_code') || searchParams.get('currency') || 'ETB').toUpperCase();
+    const upstreamCurrency = currencyCode === 'ETB' ? 'USD' : currencyCode;
 
     if (!selectionKey) {
         return NextResponse.json({ error: 'selectionKey is required' }, { status: 400 });
@@ -21,17 +24,24 @@ export async function GET(request: Request) {
 
     try {
         const url = `${API_CONFIG.FLIGHTS_BASE_URL}${API_ENDPOINTS.FLIGHTS.OFFER_DETAILS}`;
-        const response = await axios.get<RapidApiFlightOfferDetail>(url, {
-            params: {
-                offer_token: selectionKey,
-                currency: currencyCode,
-                locale: 'en-gb',
-            },
-            headers: getApiHeaders(API_CONFIG.FLIGHTS_HOST),
-            timeout: 15_000,
-        });
+        const [response, fxQuote] = await Promise.all([
+            axios.get<RapidApiFlightOfferDetail>(url, {
+                params: {
+                    offer_token: selectionKey,
+                    currency: upstreamCurrency,
+                    locale: 'en-gb',
+                },
+                headers: getApiHeaders(API_CONFIG.FLIGHTS_HOST),
+                timeout: 15_000,
+            }),
+            currencyCode === 'ETB' ? fetchLiveEtbQuote() : Promise.resolve(null),
+        ]);
 
-        const detail = normalizeFlightDetailResponse(response.data, currencyCode);
+        const normalized = normalizeFlightDetailResponse(response.data, upstreamCurrency);
+        const detail =
+            currencyCode === 'ETB' && fxQuote
+                ? convertFlightDetailToEtb(normalized, fxQuote)
+                : normalized;
         return NextResponse.json({ detail, mock: false });
     } catch (error: unknown) {
         const status = axios.isAxiosError(error) ? error.response?.status : undefined;
