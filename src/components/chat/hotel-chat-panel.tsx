@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AdminLoader } from '@/components/ui/admin-loader';
 import { useAuth } from '@/components/providers/auth-provider';
+import { auth } from '@/lib/firebase';
+import { openBookAddisAiChat } from '@/components/chat/bookaddis-ai-assistant';
 import {
     ensureGuestThread,
     ensureOpsThread,
@@ -31,7 +33,8 @@ import {
     Search,
     Clock,
     User,
-    Sparkles,
+    Compass,
+    PenLine,
     Shield,
     CheckCircle2,
     AlertCircle,
@@ -105,6 +108,51 @@ export function HotelChatPanel({ hotelId, hotelName, mode, guestSelf }: Props) {
     // Editing message state
     const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
     const [copiedId, setCopiedId] = useState<string | null>(null);
+    const [aiDrafting, setAiDrafting] = useState(false);
+
+    const handleAiDraft = async () => {
+        if (aiDrafting) return;
+        setAiDrafting(true);
+        try {
+            const token = await auth?.currentUser?.getIdToken().catch(() => null);
+            const res = await fetch('/api/ai/chat', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+                body: JSON.stringify({
+                    message:
+                        senderRole === 'hotel_admin' || senderRole === 'super_admin'
+                            ? 'Draft a polite, concise response to the guest based on recent messages.'
+                            : `Draft a clear guest inquiry to ${hotelName} about stay & shuttle details.`,
+                    mode: 'desk_copilot',
+                    pageContext: { hotelId, hotelName },
+                    deskContext: {
+                        senderRole,
+                        recentMessages: messages.slice(-5).map((m) => ({
+                            senderRole: m.senderRole,
+                            senderName: m.senderName,
+                            body: m.body,
+                        })),
+                    },
+                }),
+            });
+            const data = (await res.json().catch(() => ({}))) as {
+                reply?: string;
+                error?: string;
+            };
+            if (!res.ok || !data.reply) {
+                throw new Error(data.error || 'Could not generate AI draft');
+            }
+            setDraft(data.reply);
+            toast.success('AI draft inserted — review before sending');
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'AI draft unavailable');
+        } finally {
+            setAiDrafting(false);
+        }
+    };
 
     const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -684,11 +732,33 @@ export function HotelChatPanel({ hotelId, hotelName, mode, guestSelf }: Props) {
                     <div ref={bottomRef} />
                 </div>
 
-                {/* Quick Replies Strip */}
-                <div className="px-4 py-2 border-t border-slate-100 bg-white overflow-x-auto no-scrollbar flex items-center gap-1.5 shrink-0">
-                    <span className="text-[11px] font-bold text-slate-400 shrink-0 inline-flex items-center gap-1">
-                        <Sparkles className="w-3 h-3 text-brand-primary" />
-                        Quick replies:
+                {/* Quick Replies + Concierge Draft Strip */}
+                <div className="px-4 py-2.5 border-t border-slate-100 bg-white overflow-x-auto no-scrollbar flex items-center gap-2 shrink-0">
+                    <button
+                        type="button"
+                        disabled={!activeId || aiDrafting}
+                        onClick={() => void handleAiDraft()}
+                        className="rounded-full bg-brand-primary/10 hover:bg-brand-primary/20 text-brand-primary border border-brand-primary/30 px-3.5 py-1.5 text-xs font-bold shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                        <PenLine className="w-3.5 h-3.5" />
+                        {aiDrafting ? 'Drafting...' : 'Smart Draft'}
+                    </button>
+                    {guestSelf ? (
+                        <button
+                            type="button"
+                            onClick={() =>
+                                openBookAddisAiChat(
+                                    `I have a question about ${hotelName} and my reservation`,
+                                )
+                            }
+                            className="rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3.5 py-1.5 text-xs font-bold shrink-0 inline-flex items-center gap-1.5"
+                        >
+                            <Compass className="w-3.5 h-3.5" />
+                            Travel Concierge
+                        </button>
+                    ) : null}
+                    <span className="text-[11px] font-bold text-slate-400 shrink-0 inline-flex items-center gap-1 ml-1">
+                        Quick:
                     </span>
                     {QUICK_REPLIES.map((qr) => (
                         <button

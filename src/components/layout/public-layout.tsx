@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { Header } from '@/components/shared/header';
 import { Footer } from '@/components/shared/footer';
 import { ErrorBoundary } from '@/components/shared/error-boundary';
+import { BookaddisAiAssistant } from '@/components/chat/bookaddis-ai-assistant';
 
 export function PublicLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
@@ -33,6 +34,9 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
                     {children}
                 </main>
                 {!isMapPage && <Footer />}
+                <React.Suspense fallback={null}>
+                    <BookaddisAiAssistant />
+                </React.Suspense>
             </div>
         </ErrorBoundary>
     );

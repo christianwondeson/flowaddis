@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { HotelChatPanel } from '@/components/chat/hotel-chat-panel';
+import { BookaddisAiChatCore } from '@/components/chat/bookaddis-ai-assistant';
 import { useAuth } from '@/components/providers/auth-provider';
 import { Button } from '@/components/ui/button';
 import { AdminLoader } from '@/components/ui/admin-loader';
@@ -14,7 +15,7 @@ export default function GuestHotelMessagesPage() {
     const hotelId = String(params.id || '');
     const { user, loading: authLoading } = useAuth();
     const [hotelName, setHotelName] = useState('Hotel');
-    const [channel, setChannel] = useState<'hotel' | 'support'>('hotel');
+    const [channel, setChannel] = useState<'hotel' | 'support' | 'ai'>('hotel');
 
     useEffect(() => {
         if (!hotelId) return;
@@ -43,21 +44,35 @@ export default function GuestHotelMessagesPage() {
 
     if (!user) {
         return (
-            <div className="mx-auto max-w-lg px-4 py-16 text-center space-y-4">
-                <h1 className="text-2xl font-extrabold text-brand-dark">
-                    Reservation messaging
-                </h1>
-                <p className="text-sm text-slate-600">
-                    Sign in to chat with the hotel desk and BookAddis support so
-                    your reservation stays clean and coordinated.
-                </p>
-                <Button asChild>
-                    <Link
-                        href={`/signin?redirect=${encodeURIComponent(`/hotels/${hotelId}/messages`)}`}
-                    >
-                        Sign in
-                    </Link>
-                </Button>
+            <div className="mx-auto max-w-4xl px-4 py-8 space-y-6">
+                <div className="rounded-2xl border border-teal-200 bg-teal-50/70 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                    <div>
+                        <h1 className="text-xl font-extrabold text-brand-dark">
+                            Chat about {hotelName}
+                        </h1>
+                        <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                            Ask BookAddis AI instantly without signing in, or sign in to message the
+                            hotel front desk directly.
+                        </p>
+                    </div>
+                    <Button asChild className="shrink-0">
+                        <Link
+                            href={`/signin?redirect=${encodeURIComponent(`/hotels/${hotelId}/messages`)}`}
+                        >
+                            Sign in for Hotel Desk
+                        </Link>
+                    </Button>
+                </div>
+
+                <div className="h-[560px] rounded-2xl overflow-hidden border border-slate-200 shadow-sm">
+                    <Suspense fallback={<AdminLoader label="Loading AI Concierge..." />}>
+                        <BookaddisAiChatCore
+                            embedded
+                            hotelIdOverride={hotelId}
+                            hotelNameOverride={hotelName}
+                        />
+                    </Suspense>
+                </div>
             </div>
         );
     }
@@ -77,11 +92,12 @@ export default function GuestHotelMessagesPage() {
                 </p>
             </div>
 
-            <div className="flex gap-2 border-b border-slate-200">
+            <div className="flex flex-wrap gap-2 border-b border-slate-200">
                 {(
                     [
                         ['hotel', 'Hotel desk'],
                         ['support', 'BookAddis support'],
+                        ['ai', 'AI Concierge (Instant)'],
                     ] as const
                 ).map(([id, label]) => (
                     <button
@@ -100,13 +116,25 @@ export default function GuestHotelMessagesPage() {
                 ))}
             </div>
 
-            <HotelChatPanel
-                key={channel}
-                hotelId={hotelId}
-                hotelName={hotelName}
-                mode={channel === 'hotel' ? 'guest' : 'support'}
-                guestSelf
-            />
+            {channel === 'ai' ? (
+                <div className="h-[580px] rounded-2xl overflow-hidden border border-slate-200 shadow-sm">
+                    <Suspense fallback={<AdminLoader label="Loading AI Concierge..." />}>
+                        <BookaddisAiChatCore
+                            embedded
+                            hotelIdOverride={hotelId}
+                            hotelNameOverride={hotelName}
+                        />
+                    </Suspense>
+                </div>
+            ) : (
+                <HotelChatPanel
+                    key={channel}
+                    hotelId={hotelId}
+                    hotelName={hotelName}
+                    mode={channel === 'hotel' ? 'guest' : 'support'}
+                    guestSelf
+                />
+            )}
         </div>
     );
 }

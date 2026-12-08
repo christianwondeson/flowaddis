@@ -9,6 +9,7 @@ import { formatCurrency } from '@/lib/currency';
 import { Hotel } from '@/types';
 import { HotelInventoryBadge, isBookaddisBookableHotel } from '@/components/hotels/hotel-inventory-badge';
 import { optimizeHotelImageUrl } from '@/lib/optimize-image-url';
+import { getOverrideFreshness } from '@/lib/hotels/hotel-pricing-normalize';
 
 interface HotelCardProps {
     hotel: Hotel;
@@ -58,7 +59,7 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                         onError={() => setImgError(true)}
                     />
                     <div className="absolute top-2.5 inset-x-2.5 z-10 flex items-center justify-between gap-2 pointer-events-none">
-                        <HotelInventoryBadge inventorySource={hotel.inventory_source} />
+                        <HotelInventoryBadge inventorySource={hotel.inventory_source} priceSource={hotel.priceSource} freshnessStatus={hotel.freshnessStatus} />
                         {hotel.discountPercentage ? (
                             <span className="bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm ml-auto">
                                 -{hotel.discountPercentage}%
@@ -88,7 +89,7 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                         <div className="text-right">
                             <div className="text-[10px] text-gray-500 dark:text-slate-400">From</div>
                             <div className="text-sm font-bold text-gray-900 dark:text-slate-100">
-                                {formatCurrency(hotel.price, hotel.currency || 'ETB')}<span className="text-xs font-normal text-gray-500 dark:text-slate-400">/night</span>
+                                {formatCurrency(hotel.nightlyPrice ?? hotel.price, hotel.currency || 'ETB')}<span className="text-xs font-normal text-gray-500 dark:text-slate-400">/night</span>
                             </div>
                         </div>
                     </div>
@@ -109,11 +110,10 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
     return (
         <Card
             id={featured ? `map-hotel-${hotel.id}` : undefined}
-            className={`overflow-hidden hover:shadow-md transition-all duration-300 border group bg-white dark:bg-slate-900 w-full cursor-pointer ${
-                featured
-                    ? 'relative border-brand-primary ring-2 ring-brand-primary/40 ring-offset-2 dark:ring-offset-background shadow-lg z-[1]'
-                    : 'border-gray-200 dark:border-slate-700'
-            }`}
+            className={`overflow-hidden hover:shadow-md transition-all duration-300 border group bg-white dark:bg-slate-900 w-full cursor-pointer ${featured
+                ? 'relative border-brand-primary ring-2 ring-brand-primary/40 ring-offset-2 dark:ring-offset-background shadow-lg z-[1]'
+                : 'border-gray-200 dark:border-slate-700'
+                }`}
             onMouseEnter={() => onHoverStart?.(hotel.id)}
             onMouseLeave={() => onHoverEnd?.(hotel.id)}
             onClick={() => onBook(hotel)}
@@ -135,7 +135,7 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                         onError={() => setImgError(true)}
                     />
                     <div className="absolute top-2.5 inset-x-2.5 z-10 flex items-center justify-between gap-2 pointer-events-none">
-                        <HotelInventoryBadge inventorySource={hotel.inventory_source} className="sm:hidden" />
+                        <HotelInventoryBadge inventorySource={hotel.inventory_source} priceSource={hotel.priceSource} freshnessStatus={hotel.freshnessStatus} className="sm:hidden" />
                         {hotel.discountPercentage ? (
                             <span className="bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm ml-auto">
                                 -{hotel.discountPercentage}%
@@ -152,7 +152,7 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                                 <h3 className="text-sm md:text-base font-bold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer truncate">
                                     {hotel.name}
                                 </h3>
-                                <HotelInventoryBadge inventorySource={hotel.inventory_source} className="hidden sm:inline-flex" />
+                                <HotelInventoryBadge inventorySource={hotel.inventory_source} priceSource={hotel.priceSource} freshnessStatus={hotel.freshnessStatus} className="hidden sm:inline-flex" />
                                 {starCount > 0 ? (
                                     <div className="flex items-center gap-0.5">
                                         {Array.from({ length: starCount }).map((_, i) => (
@@ -248,8 +248,20 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                             </div>
                             <div className="text-[10px] text-gray-500 dark:text-slate-400 mt-1 truncate">
                                 {staySummary || '1 night, 2 adults'}
-                                {hotel.priceIncludesTaxes ? ' · incl. taxes' : ''}
+                                {hotel.priceIncludesTaxes
+                                    ? ' · incl. taxes'
+                                    : hotel.excludedTaxes && hotel.excludedTaxes > 0
+                                        ? ` · + ${formatCurrency(hotel.excludedTaxes, hotel.currency || 'ETB')} taxes (Total ${formatCurrency(hotel.price + hotel.excludedTaxes, hotel.currency || 'ETB')})`
+                                        : ''}
                             </div>
+                            {hotel.priceSource === 'verified_website' && (
+                                <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                                    Verified official rate
+                                    {hotel.lastCheckedAt
+                                        ? ` · ${getOverrideFreshness(hotel.lastCheckedAt).label}`
+                                        : ''}
+                                </div>
+                            )}
                         </div>
                         <Button
                             onClick={(e) => { e.stopPropagation(); onBook(hotel); }}
@@ -286,9 +298,22 @@ export const HotelCard: React.FC<HotelCardProps> = ({ hotel, onBook, onHoverStar
                             <div className="text-[9px] text-gray-500 dark:text-slate-400 mt-1">
                                 {staySummary || '1 night, 2 adults'}
                             </div>
-                            {hotel.priceIncludesTaxes && (
-                                <div className="text-[8px] text-gray-500 dark:text-slate-400 mt-0.5">Includes taxes and fees</div>
+                            {hotel.priceSource === 'verified_website' && (
+                                <div className="text-[9px] font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                                    Verified official rate
+                                    {hotel.lastCheckedAt
+                                        ? ` · ${getOverrideFreshness(hotel.lastCheckedAt).label}`
+                                        : ''}
+                                </div>
                             )}
+                            {hotel.priceIncludesTaxes ? (
+                                <div className="text-[8px] text-gray-500 dark:text-slate-400 mt-0.5">Includes taxes and fees</div>
+                            ) : hotel.excludedTaxes && hotel.excludedTaxes > 0 ? (
+                                <div className="text-[8px] text-amber-700 dark:text-amber-300 mt-0.5">
+                                    + {formatCurrency(hotel.excludedTaxes, hotel.currency || 'ETB')} taxes · Est. total{' '}
+                                    {formatCurrency(hotel.price + hotel.excludedTaxes, hotel.currency || 'ETB')}
+                                </div>
+                            ) : null}
                         </div>
                         <Button
                             onClick={(e) => { e.stopPropagation(); onBook(hotel); }}

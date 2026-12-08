@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Send, ShieldAlert, Ticket, Phone, Mail, MessageCircle } from "lucide-react";
+import { Send, ShieldAlert, Ticket, Phone, Mail, MessageCircle, Compass } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CreateSupportTicketInput, SupportServiceType, SupportTicketCategory } from "@/types/support";
 import { BOOKADDIS_ETHIOPIA_PHONE, BOOKADDIS_INTERNATIONAL_LINES } from "@/lib/contact-phones";
 import { useTranslations } from "@/components/providers/locale-provider";
+import { openBookAddisAiChat } from "@/components/chat/bookaddis-ai-assistant";
 
 const SERVICE_ORDER: { value: SupportServiceType; msg: string }[] = [
     { value: "hotels", msg: "help.services.hotels" },
@@ -108,6 +109,25 @@ export default function HelpPage() {
                                 {t("help.contactSupport")}
                             </h2>
                             <p className="text-sm text-gray-600 mt-2">{t("help.contactSupportHint")}</p>
+
+                            <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50/70 p-4 space-y-2.5">
+                                <div className="text-xs font-bold text-teal-900 flex items-center gap-2">
+                                    <Compass className="w-4 h-4 text-brand-primary shrink-0" />
+                                    BookAddis Travel &amp; Booking Concierge
+                                </div>
+                                <p className="text-xs text-teal-800 leading-relaxed">
+                                    Ask about best hotels, areas, flights, shuttles, conference halls, or check FA- reservation status.
+                                </p>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => openBookAddisAiChat("Check my FA- reservation status")}
+                                    className="w-full h-10 px-4 text-xs font-bold bg-brand-primary hover:bg-teal-700 text-white rounded-xl"
+                                >
+                                    <Compass className="w-4 h-4 mr-2" />
+                                    Open Travel Concierge
+                                </Button>
+                            </div>
 
                             <div className="mt-6 space-y-4 text-sm">
                                 <div className="flex items-start gap-3">

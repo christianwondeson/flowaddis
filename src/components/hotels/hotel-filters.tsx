@@ -348,7 +348,7 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
                     <div className="flex gap-2">
                         <div className="flex-1 min-w-0">
                             <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                                Min
+                                Min (ETB)
                             </label>
                             <Input
                                 type="number"
@@ -360,7 +360,7 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                             <label className="block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                                Max
+                                Max (ETB)
                             </label>
                             <Input
                                 type="number"
@@ -373,7 +373,8 @@ export const HotelFilters: React.FC<HotelFiltersProps> = ({
                     </div>
                     {(filters.minPrice || filters.maxPrice) && (
                         <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
-                            ${filters.minPrice || 0} – ${filters.maxPrice || "∞"}
+                            ETB {Number(filters.minPrice || 0).toLocaleString()} –{" "}
+                            {filters.maxPrice ? `ETB ${Number(filters.maxPrice).toLocaleString()}` : "Any"}
                         </p>
                     )}
                 </FilterSection>

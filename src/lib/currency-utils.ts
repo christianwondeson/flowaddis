@@ -132,8 +132,9 @@ export function convertRapidApiHotelToEtb(
     originalPrice: origUsd ? usdToEtbDisplay(origUsd, etbPerUsd) : undefined,
     currency: 'ETB',
     fx_etb_per_usd: etbPerUsd,
-    // Partner listings often mark "includes taxes" — we do not add tax ourselves.
-    priceIncludesTaxes: false,
+    // Preserve parsed tax-inclusion status from search extractor.
+    priceIncludesTaxes:
+      typeof h.priceIncludesTaxes === 'boolean' ? h.priceIncludesTaxes : false,
   };
 }
 

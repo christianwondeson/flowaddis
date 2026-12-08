@@ -9,8 +9,9 @@ import { AdminRequests } from '@/components/admin/admin-requests';
 import { AdminLoader } from '@/components/ui/admin-loader';
 import { Building2, CheckCircle2, Hotel, Users } from 'lucide-react';
 import { clsx } from 'clsx';
+import { RateParityPanel } from '@/components/admin/rate-parity-panel';
 
-type TabKey = 'approvals' | 'hotels';
+type TabKey = 'approvals' | 'hotels' | 'rate-parity';
 
 /**
  * Unified Super Admin Hotels workspace:
@@ -20,7 +21,12 @@ function AdminHotelsWorkspace() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const tabParam = searchParams.get('tab');
-    const tab: TabKey = tabParam === 'hotels' ? 'hotels' : 'approvals';
+    const tab: TabKey =
+        tabParam === 'hotels'
+            ? 'hotels'
+            : tabParam === 'rate-parity'
+              ? 'rate-parity'
+              : 'approvals';
 
     const setTab = useCallback(
         (next: TabKey) => {
@@ -85,6 +91,7 @@ function AdminHotelsWorkspace() {
                     [
                         { key: 'approvals' as const, label: 'Approvals & partners' },
                         { key: 'hotels' as const, label: 'Direct hotels' },
+                        { key: 'rate-parity' as const, label: 'Price Cross-Check' },
                     ] as const
                 ).map((t) => (
                     <button
@@ -119,6 +126,10 @@ function AdminHotelsWorkspace() {
                         <HotelPartnerRequests />
                     </section>
                 </div>
+            ) : tab === 'rate-parity' ? (
+                <section className="space-y-3">
+                    <RateParityPanel />
+                </section>
             ) : (
                 <section className="space-y-3">
                     <h2 className="text-lg font-bold text-brand-dark">

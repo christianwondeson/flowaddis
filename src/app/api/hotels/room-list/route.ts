@@ -4,13 +4,26 @@ import { assertHotelDetailAccess } from '@/lib/hotel-public-api-guard';
 import { getSafeBackendBaseUrl } from '@/lib/safe-backend-url';
 import { fetchWithRetry } from '@/lib/fetch-with-retry';
 import { proxyRapidApiHotelGet } from '@/lib/rapidapi-hotel-client';
+import { fetchEtbPerUsd } from '@/lib/currency-utils';
+import {
+    distributeAdultsAcrossRooms,
+    distributeChildrenAcrossRooms,
+} from '@/lib/hotels/hotel-pricing-normalize';
+import { getCachedSingleHotelOverride } from '@/lib/hotels/overrides-cache';
 
 export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const checkinDate = searchParams.get('checkin_date') || new Date(Date.now() + 86400000).toISOString().split('T')[0];
     const checkoutDate = searchParams.get('checkout_date') || new Date(Date.now() + 172800000).toISOString().split('T')[0];
-    const adults = searchParams.get('adults_number_by_rooms') || searchParams.get('adults_number') || '2';
-    const children = searchParams.get('children_number_by_rooms') || searchParams.get('children_number') || '0';
+    const rawRooms = Number(searchParams.get('room_number') || '1') || 1;
+    const rawAdults = Number(searchParams.get('adults_number') || '2') || 2;
+    const rawChildren = Number(searchParams.get('children_number') || '0') || 0;
+    const adults =
+        searchParams.get('adults_number_by_rooms') ||
+        distributeAdultsAcrossRooms(rawAdults, rawRooms);
+    const children =
+        searchParams.get('children_number_by_rooms') ||
+        (rawChildren > 0 ? distributeChildrenAcrossRooms(rawChildren, rawRooms) : '0');
     const childrenAges = searchParams.get('children_ages') || '';
     const currency = searchParams.get('currency') || 'USD';
 
@@ -80,14 +93,42 @@ export async function GET(request: Request) {
         currency,
         ...(children !== '0' ? { children_number_by_rooms: children } : {}),
         ...(childrenAges ? { children_ages: childrenAges } : {}),
+        ...(searchParams.get('room_number') ? { room_number: searchParams.get('room_number')! } : {}),
     };
 
-    return proxyRapidApiHotelGet({
-        url: `https://${API_CONFIG.RAPIDAPI_HOST}${API_ENDPOINTS.HOTELS.ROOM_LIST}`,
-        params,
-        cacheKey: `room-list:${hotelId}:${checkinDate}:${checkoutDate}:${adults}:${children}:${currency}`,
-        freshTtlMs: 25_000,
-        staleTtlMs: 3 * 60 * 1000,
-        errorMessage: 'Failed to fetch room list',
-    });
+    const [upstreamRes, rateOverride, etbPerUsd] = await Promise.all([
+        proxyRapidApiHotelGet({
+            url: `https://${API_CONFIG.RAPIDAPI_HOST}${API_ENDPOINTS.HOTELS.ROOM_LIST}`,
+            params,
+            cacheKey: `room-list:${hotelId}:${checkinDate}:${checkoutDate}:${adults}:${children}:${rawRooms}:${currency}`,
+            freshTtlMs: 60_000,
+            staleTtlMs: 5 * 60 * 1000,
+            errorMessage: 'Failed to fetch room list',
+        }),
+        getCachedSingleHotelOverride(hotelId),
+        fetchEtbPerUsd(),
+    ]);
+
+    if (!upstreamRes.ok) {
+        return upstreamRes;
+    }
+
+    const rawBody = await upstreamRes.json().catch(() => null);
+    if (Array.isArray(rawBody) && rawBody.length > 0 && rawBody[0] && typeof rawBody[0] === 'object') {
+        const enriched = [...rawBody];
+        enriched[0] = {
+            ...(enriched[0] as Record<string, unknown>),
+            fx_etb_per_usd: etbPerUsd,
+            ...(rateOverride ? { rate_override: rateOverride } : {}),
+        };
+        return NextResponse.json(enriched);
+    }
+    if (rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)) {
+        return NextResponse.json({
+            ...(rawBody as Record<string, unknown>),
+            fx_etb_per_usd: etbPerUsd,
+            ...(rateOverride ? { rate_override: rateOverride } : {}),
+        });
+    }
+    return NextResponse.json(rawBody);
 }

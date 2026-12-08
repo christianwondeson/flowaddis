@@ -431,10 +431,40 @@ html.dark {
   box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.24), 0 10px 26px -6px rgba(13, 148, 136, 0.22);
 }
 
+@keyframes concierge-standout-float {
+  0%,
+  100% {
+    transform: translateY(0);
+    box-shadow:
+      0 10px 26px rgba(12, 102, 96, 0.34),
+      0 0 0 0 rgba(20, 184, 166, 0.45);
+  }
+
+  50% {
+    transform: translateY(-5px);
+    box-shadow:
+      0 18px 34px rgba(13, 148, 136, 0.46),
+      0 0 0 9px rgba(20, 184, 166, 0);
+  }
+}
+
+.concierge-standout {
+  animation: concierge-standout-float 2.8s ease-in-out infinite;
+}
+
+.concierge-standout:hover {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .edit-glow-cue {
     animation: none;
     box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.28), 0 0 12px rgba(13, 148, 136, 0.24);
+  }
+
+  .concierge-standout {
+    animation: none;
+    box-shadow: 0 10px 26px rgba(12, 102, 96, 0.34);
   }
 
   .animate-backdrop-in,
@@ -442,4 +472,9 @@ html.dark {
   .animate-panel-reveal {
     animation: none;
   }
+}
+
+/* Keep Google reCAPTCHA badge visible at bottom-right while letting open modals/sheets layer above it cleanly. */
+.grecaptcha-badge {
+  z-index: 40 !important;
 }

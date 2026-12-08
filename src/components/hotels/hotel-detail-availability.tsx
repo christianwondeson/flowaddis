@@ -33,6 +33,56 @@ import { APP_CONSTANTS } from '@/lib/constants';
 import { useEtbUsdRate } from '@/hooks/use-etb-usd-rate';
 import { normalizePromotions, resolveHotelPromotionDiscount } from '@/lib/hotel-promotions';
 import { axiosGetWithRetry } from '@/lib/fetch-with-retry';
+import {
+    calculateStayNights,
+    extractRapidApiRoomBlockPricing,
+    getOverrideFreshness,
+    matchRoomRateOverride,
+    type PublicHotelRateOverrideItem,
+} from '@/lib/hotels/hotel-pricing-normalize';
+
+function extractBedSummary(details: RoomDetails | undefined): string | null {
+    if (!Array.isArray(details?.bed_configurations)) return null;
+    const labels: string[] = [];
+    for (const cfg of details.bed_configurations) {
+        if (!Array.isArray(cfg?.bed_types)) continue;
+        for (const bt of cfg.bed_types) {
+            if (bt?.name_with_count) {
+                labels.push(String(bt.name_with_count).trim());
+            }
+        }
+    }
+    const unique = Array.from(new Set(labels.filter(Boolean)));
+    return unique.length > 0 ? unique.join(' · ') : null;
+}
+
+function safeExternalHttpUrl(raw?: string | null): string | null {
+    if (!raw) return null;
+    try {
+        const parsed = new URL(raw.trim());
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            return parsed.toString();
+        }
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+function formatBlockCurrencyAmount(
+    amount: number,
+    currency: string,
+    fxEtbPerUsd: number,
+): string {
+    const code = (currency || 'USD').toUpperCase();
+    if (code === 'USD') {
+        return formatHotelPrice(amount, 'USD', fxEtbPerUsd);
+    }
+    if (code === 'ETB') {
+        return formatCurrency(amount, 'ETB');
+    }
+    return formatCurrency(amount, code);
+}
 
 function normalizeRapidApiRoomPayload(data: unknown): Record<string, any> | null {
     if (!data) return null;
@@ -198,6 +248,10 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
     const [roomDetails, setRoomDetails] = useState<Record<string, RoomDetails>>({});
     const [directOffers, setDirectOffers] = useState<DirectOffer[]>([]);
     const [selectedRooms, setSelectedRooms] = useState<Record<string, number>>({});
+    const [rateOverride, setRateOverride] = useState<PublicHotelRateOverrideItem | null>(null);
+    const [serverFxRate, setServerFxRate] = useState<number | null>(null);
+    const effectiveFx = serverFxRate ?? etbPerUsd;
+    const stayNights = calculateStayNights(checkInDate, checkOutDate);
     const [lightboxRoom, setLightboxRoom] = useState<ActiveRoomLightbox | null>(null);
     const [bedFilter, setBedFilter] = useState<'all' | '1' | '2'>('all');
     const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -260,7 +314,26 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                     timeout: 10_000,
                 });
                 if (cancelled) return;
+                const rawPayload = response.data as {
+                    rate_override?: PublicHotelRateOverrideItem | null;
+                    fx_etb_per_usd?: number | null;
+                } | null;
                 const hotelData = normalizeRapidApiRoomPayload(response.data);
+                const overridePayload =
+                    rawPayload?.rate_override ??
+                    (hotelData as { rate_override?: PublicHotelRateOverrideItem | null } | null)
+                        ?.rate_override ??
+                    null;
+                const fxPayload =
+                    rawPayload?.fx_etb_per_usd ??
+                    (hotelData as { fx_etb_per_usd?: number | null } | null)?.fx_etb_per_usd ??
+                    null;
+                setRateOverride(overridePayload);
+                setServerFxRate(
+                    typeof fxPayload === 'number' && Number.isFinite(fxPayload) && fxPayload > 0
+                        ? fxPayload
+                        : null,
+                );
                 if (hotelData) {
                     setRooms(Array.isArray(hotelData.block) ? hotelData.block : []);
                     const roomsMap = hotelData.rooms || {};
@@ -988,16 +1061,83 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
             <div className="text-xs text-muted-foreground">
                 Partner listing  amounts shown as provided by the source. BookAddis does
                 not add tax or invent a guest total.
-                {etbPerUsd > 0 ? (
+                {effectiveFx > 0 ? (
                     <span>
                         {' '}
-                        FX reference {etbPerUsd.toFixed(2)} ETB/USD.
+                        FX reference {effectiveFx.toFixed(2)} ETB/USD.
                     </span>
                 ) : null}
                 <Info className="w-3 h-3 inline ml-1" />
             </div>
 
             {FiltersBar}
+
+            {rateOverride ? (
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/30 px-4 py-3 text-sm text-emerald-950 dark:text-emerald-100 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">
+                            Verified Hotel &amp; Room Rates (Cross-Checked)
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span
+                                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${getOverrideFreshness(rateOverride.last_checked_at).status === 'stale'
+                                    ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200'
+                                    : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
+                                    }`}
+                            >
+                                {getOverrideFreshness(rateOverride.last_checked_at).label}
+                            </span>
+                            {typeof rateOverride.drift_percent === 'number' ? (
+                                <span className="inline-flex items-center rounded-full bg-white/80 dark:bg-emerald-900/40 border border-emerald-200/80 dark:border-emerald-700/60 px-2.5 py-0.5 text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                                    Partner variance: {rateOverride.drift_percent > 0 ? '+' : ''}
+                                    {rateOverride.drift_percent.toFixed(1)}%
+                                </span>
+                            ) : null}
+                        </div>
+                    </div>
+                    {typeof rateOverride.verified_nightly_etb === 'number' &&
+                        rateOverride.verified_nightly_etb > 0 ? (
+                        <div className="text-xs sm:text-sm text-emerald-900 dark:text-emerald-200">
+                            Verified starting rate:{' '}
+                            <span className="font-bold tabular-nums">
+                                {formatCurrency(rateOverride.verified_nightly_etb, 'ETB')}
+                            </span>{' '}
+                            / night (
+                            <span className="font-semibold tabular-nums">
+                                {formatCurrency(
+                                    rateOverride.verified_nightly_etb * stayNights * Math.max(1, roomsCount),
+                                    'ETB',
+                                )}
+                            </span>{' '}
+                            for {stayNights} {stayNights === 1 ? 'night' : 'nights'},{' '}
+                            {Math.max(1, roomsCount)} {Math.max(1, roomsCount) === 1 ? 'room' : 'rooms'}
+                            {rateOverride.taxes_included ? ', taxes incl.' : ', taxes excl.'}).
+                            {Array.isArray(rateOverride.room_overrides) && rateOverride.room_overrides.length > 0 ? (
+                                <span className="ml-1 font-medium">
+                                    {rateOverride.room_overrides.length} room{' '}
+                                    {rateOverride.room_overrides.length === 1 ? 'tier' : 'tiers'} verified below.
+                                </span>
+                            ) : null}
+                        </div>
+                    ) : null}
+                    {(() => {
+                        const safeUrl = safeExternalHttpUrl(rateOverride.official_website_url);
+                        return safeUrl ? (
+                            <div className="text-xs">
+                                Official source:{' '}
+                                <a
+                                    href={safeUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="underline font-medium hover:text-emerald-700 dark:hover:text-emerald-300"
+                                >
+                                    {safeUrl}
+                                </a>
+                            </div>
+                        ) : null;
+                    })()}
+                </div>
+            ) : null}
 
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-4 py-3 text-sm text-slate-700 dark:text-slate-200">
                 Partner listing  prices shown for reference. BookAddis does not take a
@@ -1017,15 +1157,23 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                             safeRoomName((block as any).name_without_policy) ||
                             safeRoomName(details?.room_name) ||
                             t('hotelDetail.availability.standardRoom');
-                        const price =
-                            block.price_breakdown?.all_inclusive_price ??
-                            block.min_price?.price ??
-                            (typeof block.product_price_breakdown?.gross_amount === 'object'
-                                ? block.product_price_breakdown?.gross_amount?.value
-                                : block.product_price_breakdown?.gross_amount);
+                        const bedSummary = extractBedSummary(details);
+                        const blockPricing = extractRapidApiRoomBlockPricing(block);
+                        const price = blockPricing.amount;
+                        const blockCurrency = blockPricing.currency;
                         const selectionKey = String(block.block_id || block.room_id || index);
                         const selectedCount = selectedRooms[selectionKey] ?? 1;
-                        const totalPrice = (Number(price) || 0) * selectedCount;
+                        const totalPrice = price * selectedCount;
+                        const roomMatch = matchRoomRateOverride({
+                            roomId: block.room_id,
+                            roomName,
+                            bedConfiguration: bedSummary,
+                            roomOverrides: rateOverride?.room_overrides,
+                            nights: stayNights,
+                            selectedRoomsCount: selectedCount,
+                            etbPerUsd: effectiveFx,
+                        });
+                        const partnerNightly = Math.round((price / Math.max(1, stayNights)) * 100) / 100;
                         const rateLabel = (block as any).rate_label;
                         const mealplan =
                             (block as any).mealplan || (block as any).detail_mealplan;
@@ -1042,7 +1190,7 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                                             onClick={() =>
                                                 setLightboxRoom({
                                                     roomName,
-                                                    subtitle: [rateLabel, mealplan].filter(Boolean).join(' · ') || undefined,
+                                                    subtitle: [bedSummary, rateLabel, mealplan].filter(Boolean).join(' · ') || undefined,
                                                     images: partnerPhotos,
                                                     initialIndex: 0,
                                                 })
@@ -1068,9 +1216,22 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                                         </button>
                                     ) : null}
                                     <div className="min-w-0 flex-1">
-                                        <div className="font-bold text-sm sm:text-base text-brand-primary">{roomName}</div>
-                                        {(rateLabel || mealplan) && (
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <div className="font-bold text-sm sm:text-base text-brand-primary">{roomName}</div>
+                                            {roomMatch ? (
+                                                <span className="rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200 px-2 py-0.5 text-[10px] font-bold">
+                                                    Verified Rate
+                                                </span>
+                                            ) : null}
+                                        </div>
+                                        {(bedSummary || rateLabel || mealplan) && (
                                             <div className="mt-1 text-[11px] text-muted-foreground flex flex-wrap gap-2">
+                                                {bedSummary && (
+                                                    <span className="flex items-center gap-1">
+                                                        <BedDouble className="w-3 h-3" />
+                                                        {bedSummary}
+                                                    </span>
+                                                )}
                                                 {rateLabel && <span>{rateLabel}</span>}
                                                 {mealplan && (
                                                     <span className="flex items-center gap-1">
@@ -1083,9 +1244,46 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                                     </div>
                                 </div>
                                 <div className="mt-2.5 pt-2.5 border-t border-border flex items-center justify-between gap-2">
-                                    <div className="text-base sm:text-lg font-bold tabular-nums">
-                                        {formatHotelPrice(totalPrice, 'USD', etbPerUsd)}
-                                    </div>
+                                    {roomMatch ? (
+                                        <div className="text-base sm:text-lg font-bold tabular-nums text-emerald-800 dark:text-emerald-300">
+                                            <div>{formatCurrency(roomMatch.stayEtb, 'ETB')}</div>
+                                            <div className="text-[11px] font-medium text-muted-foreground">
+                                                {formatCurrency(roomMatch.nightlyEtb, 'ETB')} / night · {stayNights} {stayNights === 1 ? 'night' : 'nights'}
+                                            </div>
+                                            <div className="text-[10px] font-normal text-emerald-700 dark:text-emerald-400">
+                                                {roomMatch.vatAndServiceApplied
+                                                    ? 'Incl. 10% service + 15% VAT'
+                                                    : roomMatch.taxesIncluded
+                                                        ? 'Taxes included'
+                                                        : 'Plus local hotel VAT & service'}
+                                                {' · '}
+                                                Partner est. {formatBlockCurrencyAmount(totalPrice, blockCurrency, effectiveFx)}
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="text-base sm:text-lg font-bold tabular-nums">
+                                            <div>{formatBlockCurrencyAmount(totalPrice, blockCurrency, effectiveFx)}</div>
+                                            <div className="text-[11px] font-medium text-muted-foreground">
+                                                {formatBlockCurrencyAmount(partnerNightly, blockCurrency, effectiveFx)} / night · {stayNights} {stayNights === 1 ? 'night' : 'nights'}
+                                            </div>
+                                            {blockPricing.excludedAmount > 0 ? (
+                                                <div className="text-[11px] font-normal text-amber-700 dark:text-amber-300">
+                                                    +{' '}
+                                                    {formatBlockCurrencyAmount(
+                                                        blockPricing.excludedAmount * selectedCount,
+                                                        blockCurrency,
+                                                        effectiveFx,
+                                                    )}{' '}
+                                                    taxes · Est. total{' '}
+                                                    {formatBlockCurrencyAmount(
+                                                        totalPrice + blockPricing.excludedAmount * selectedCount,
+                                                        blockCurrency,
+                                                        effectiveFx,
+                                                    )}
+                                                </div>
+                                            ) : null}
+                                        </div>
+                                    )}
                                     <Button
                                         disabled
                                         className="h-9 px-3.5 w-auto rounded-xl text-xs opacity-60 cursor-not-allowed shrink-0"
@@ -1127,15 +1325,24 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                                 const details = roomDetails[String(block.room_id)] || {};
                                 const roomName =
                                     safeRoomName((block as any).room_name) ||
+                                    safeRoomName((block as any).name_without_policy) ||
                                     safeRoomName(details?.room_name) ||
                                     t('hotelDetail.availability.standardRoom');
-                                const price =
-                                    block.price_breakdown?.all_inclusive_price ??
-                                    block.min_price?.price ??
-                                    (typeof block.product_price_breakdown?.gross_amount ===
-                                        'object'
-                                        ? block.product_price_breakdown?.gross_amount?.value
-                                        : block.product_price_breakdown?.gross_amount);
+                                const bedSummary = extractBedSummary(details);
+                                const blockPricing = extractRapidApiRoomBlockPricing(block);
+                                const price = blockPricing.amount;
+                                const blockCurrency = blockPricing.currency;
+                                const partnerNightly =
+                                    Math.round((price / Math.max(1, stayNights)) * 100) / 100;
+                                const roomMatch = matchRoomRateOverride({
+                                    roomId: block.room_id,
+                                    roomName,
+                                    bedConfiguration: bedSummary,
+                                    roomOverrides: rateOverride?.room_overrides,
+                                    nights: stayNights,
+                                    selectedRoomsCount: 1,
+                                    etbPerUsd: effectiveFx,
+                                });
                                 const partnerPhotos = extractPartnerRoomPhotos(details, block);
                                 return (
                                     <tr key={block.block_id || index}>
@@ -1147,6 +1354,7 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                                                         onClick={() =>
                                                             setLightboxRoom({
                                                                 roomName,
+                                                                subtitle: bedSummary || undefined,
                                                                 images: partnerPhotos,
                                                                 initialIndex: 0,
                                                             })
@@ -1172,9 +1380,22 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                                                     </button>
                                                 ) : null}
                                                 <div className="min-w-0">
-                                                    <div className="font-bold text-brand-primary">
-                                                        {roomName}
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <div className="font-bold text-brand-primary">
+                                                            {roomName}
+                                                        </div>
+                                                        {roomMatch ? (
+                                                            <span className="rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200 px-2 py-0.5 text-[10px] font-bold">
+                                                                Verified Official Rate
+                                                            </span>
+                                                        ) : null}
                                                     </div>
+                                                    {bedSummary ? (
+                                                        <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                                                            <BedDouble className="w-3.5 h-3.5" />
+                                                            {bedSummary}
+                                                        </div>
+                                                    ) : null}
                                                     {(block as any).bundle_extras?.highlighted_text && (
                                                         <div className="mt-1 flex items-center gap-1 text-[11px] text-green-700">
                                                             <Sparkles className="w-3 h-3" />
@@ -1185,7 +1406,52 @@ export const HotelDetailAvailability: React.FC<HotelDetailAvailabilityProps> = (
                                             </div>
                                         </td>
                                         <td className="px-6 py-6 font-bold">
-                                            {formatHotelPrice(Number(price) || 0, 'USD', etbPerUsd)}
+                                            {roomMatch ? (
+                                                <div className="space-y-0.5">
+                                                    <div className="text-emerald-800 dark:text-emerald-300 tabular-nums">
+                                                        {formatCurrency(roomMatch.stayEtb, 'ETB')}
+                                                    </div>
+                                                    <div className="text-xs font-medium text-muted-foreground tabular-nums">
+                                                        {formatCurrency(roomMatch.nightlyEtb, 'ETB')} / night · {stayNights}{' '}
+                                                        {stayNights === 1 ? 'night' : 'nights'}
+                                                    </div>
+                                                    <div className="text-[11px] font-normal text-emerald-700 dark:text-emerald-400">
+                                                        {roomMatch.vatAndServiceApplied
+                                                            ? 'Incl. 10% service + 15% VAT'
+                                                            : roomMatch.taxesIncluded
+                                                                ? 'Taxes included'
+                                                                : 'Plus local VAT & service'}
+                                                        {' · '}Partner est.{' '}
+                                                        {formatBlockCurrencyAmount(price, blockCurrency, effectiveFx)}
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="space-y-0.5">
+                                                    <div className="tabular-nums">
+                                                        {formatBlockCurrencyAmount(price, blockCurrency, effectiveFx)}
+                                                    </div>
+                                                    <div className="text-xs font-medium text-muted-foreground tabular-nums">
+                                                        {formatBlockCurrencyAmount(partnerNightly, blockCurrency, effectiveFx)} / night · {stayNights}{' '}
+                                                        {stayNights === 1 ? 'night' : 'nights'}
+                                                    </div>
+                                                    {blockPricing.excludedAmount > 0 ? (
+                                                        <div className="text-[11px] font-normal text-amber-700 dark:text-amber-300 mt-1">
+                                                            +{' '}
+                                                            {formatBlockCurrencyAmount(
+                                                                blockPricing.excludedAmount,
+                                                                blockCurrency,
+                                                                effectiveFx,
+                                                            )}{' '}
+                                                            taxes · Est. total{' '}
+                                                            {formatBlockCurrencyAmount(
+                                                                price + blockPricing.excludedAmount,
+                                                                blockCurrency,
+                                                                effectiveFx,
+                                                            )}
+                                                        </div>
+                                                    ) : null}
+                                                </div>
+                                            )}
                                         </td>
                                         <td className="px-6 py-6">
                                             <Button

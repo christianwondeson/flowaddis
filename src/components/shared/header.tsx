@@ -3,9 +3,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { Menu, X, Plane, Hotel, Users, Bus, Home, Briefcase, User, Settings } from 'lucide-react';
+import { Menu, X, Plane, Hotel, Users, Bus, Home, Briefcase, User, Settings, MessageCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Logo } from '@/components/shared/logo';
+import { openBookAddisAiChat } from '@/components/chat/bookaddis-ai-assistant';
 import { clsx } from 'clsx';
 import { useAuth } from '@/components/providers/auth-provider';
 import { canAccessAdmin, canAccessHotelPortal } from '@/lib/auth/admin-utils';
@@ -97,21 +98,44 @@ export const Header: React.FC = () => {
                         <UserMenu isHomePage={isTransparentPage} scrolled={showSolidHeader} />
                     </div>
 
-                    {/* Mobile Menu Button */}
-                    <button
-                        type="button"
-                        aria-label={isMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-                        aria-expanded={isMenuOpen}
-                        className={clsx(
-                            'md:hidden h-9 w-9 grid place-items-center rounded-xl transition-colors',
-                            isTransparentPage && !showSolidHeader
-                                ? 'text-white hover:bg-white/20'
-                                : 'text-brand-dark dark:text-slate-100 hover:bg-gray-100 dark:hover:bg-slate-800'
-                        )}
-                        onClick={() => setIsMenuOpen(!isMenuOpen)}
-                    >
-                        {isMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-                    </button>
+                    {/* Mobile Header Actions: explicit Chat trigger + Menu toggle */}
+                    <div className="md:hidden flex items-center gap-2 ml-auto">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setIsMenuOpen(false);
+                                openBookAddisAiChat();
+                            }}
+                            aria-label="Open BookAddis Travel Chat Concierge"
+                            className={clsx(
+                                'relative h-9 px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-bold border transition-colors',
+                                isTransparentPage && !showSolidHeader
+                                    ? 'bg-white/15 hover:bg-white/25 text-white border-white/25'
+                                    : 'bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 border-teal-200/80 dark:border-teal-800'
+                            )}
+                        >
+                            <MessageCircle className="w-4 h-4 shrink-0" />
+                            <span>Chat</span>
+                            <span
+                                aria-hidden="true"
+                                className="w-2 h-2 rounded-full bg-emerald-400"
+                            />
+                        </button>
+                        <button
+                            type="button"
+                            aria-label={isMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                            aria-expanded={isMenuOpen}
+                            className={clsx(
+                                'h-9 w-9 grid place-items-center rounded-xl transition-colors',
+                                isTransparentPage && !showSolidHeader
+                                    ? 'text-white hover:bg-white/20'
+                                    : 'text-brand-dark dark:text-slate-100 hover:bg-gray-100 dark:hover:bg-slate-800'
+                            )}
+                            onClick={() => setIsMenuOpen(!isMenuOpen)}
+                        >
+                            {isMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+                        </button>
+                    </div>
                 </div >
             </div >
 
@@ -180,6 +204,33 @@ export const Header: React.FC = () => {
                                 </Link>
                             )}
                         </nav>
+
+                        {/* Explicit Concierge Chat Entry in Mobile Menu (replaces floating button on mobile / in-app webview) */}
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setIsMenuOpen(false);
+                                openBookAddisAiChat();
+                            }}
+                            className="mt-2.5 w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#0A3D3A] to-[#0D9488] text-white shadow-sm active:scale-[0.99] transition"
+                        >
+                            <div className="flex items-center gap-2.5 min-w-0 text-left">
+                                <span className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
+                                    <MessageCircle className="w-4 h-4 text-amber-200" />
+                                </span>
+                                <div className="min-w-0">
+                                    <div className="text-xs font-bold leading-snug flex items-center gap-1.5">
+                                        <span>Travel Concierge Chat</span>
+                                        <span className="rounded-full bg-emerald-400/25 border border-emerald-300/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-emerald-100">
+                                            Chat
+                                        </span>
+                                    </div>
+                                    <div className="text-[11px] text-teal-100/90 leading-snug truncate">
+                                        Ask about hotels, flights, shuttles, halls &amp; bookings
+                                    </div>
+                                </div>
+                            </div>
+                        </button>
 
                         <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-slate-800 space-y-2">
                             {user ? (

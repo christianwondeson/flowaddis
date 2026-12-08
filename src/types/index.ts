@@ -6,9 +6,19 @@ export interface Hotel {
     reviews?: number;
     reviewWord?: string;
     price: number;
+    nightlyPrice?: number;
+    nights?: number;
     currency?: string;
     originalPrice?: number;
     discountPercentage?: number;
+    excludedTaxes?: number;
+    priceSource?: 'bookaddis_direct' | 'pms_synced' | 'verified_website' | 'rapidapi_estimate';
+    officialWebsiteUrl?: string | null;
+    rapidApiPriceEtb?: number;
+    rateDriftPercent?: number | null;
+    freshnessStatus?: 'fresh' | 'aging' | 'stale' | 'unverified';
+    lastCheckedAt?: string | null;
+    verifiedRoomCount?: number;
     badges?: string[];
     distance?: string;
     coordinates?: {

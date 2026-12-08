@@ -3,9 +3,18 @@ import { API_CONFIG, API_ENDPOINTS, getApiHeaders } from '@/lib/api-config';
 import axios from 'axios';
 import { pickListHotelPhoto } from '@/lib/optimize-image-url';
 import {
-  convertRapidApiHotelToEtb,
-  fetchEtbPerUsd,
+    convertRapidApiHotelToEtb,
+    fetchEtbPerUsd,
 } from '@/lib/currency-utils';
+import {
+    applyVerifiedHotelRateOverride,
+    calculateStayNights,
+    convertEtbPriceRangeToUsd,
+    extractRapidApiSearchPricing,
+    filterHotelsByEtbPrice,
+    type PublicHotelRateOverridesMap,
+} from '@/lib/hotels/hotel-pricing-normalize';
+import { usdToEtbDisplay } from '@/lib/etb-usd';
 
 function normalizeHotelName(name: string): string {
     return (name || '')
@@ -54,6 +63,28 @@ export async function GET(request: Request) {
     const amenities = searchParams.get('amenities');
     const inventorySourceFilter = searchParams.get('inventory_source') || searchParams.get('inventorySource');
 
+    const stayNights = calculateStayNights(checkIn, checkOut);
+    const roomsCount = Math.max(1, Math.min(20, parseInt(rooms || '1', 10) || 1));
+
+    const fetchActiveRateOverrides = async (): Promise<PublicHotelRateOverridesMap> => {
+        try {
+            const { getSafeBackendBaseUrl } = await import('@/lib/safe-backend-url');
+            const backend = getSafeBackendBaseUrl();
+            const res = await fetch(`${backend}/api/v1/hotels/rate-overrides`, {
+                next: { revalidate: 30 },
+                signal: AbortSignal.timeout(1500),
+            });
+            if (!res.ok) return { byRapidApiId: {}, byHotelId: {} };
+            const json = (await res.json().catch(() => null)) as PublicHotelRateOverridesMap | null;
+            return {
+                byRapidApiId: json?.byRapidApiId || {},
+                byHotelId: json?.byHotelId || {},
+            };
+        } catch {
+            return { byRapidApiId: {}, byHotelId: {} };
+        }
+    };
+
     const fetchBookaddisInventory = async (sourceFilter?: string | null) => {
         try {
             const { getSafeBackendBaseUrl } = await import('@/lib/safe-backend-url');
@@ -61,6 +92,9 @@ export async function GET(request: Request) {
             const nestParams = new URLSearchParams({
                 query,
                 limit: String(Math.min(pageSize, 20)),
+                checkIn,
+                checkOut,
+                rooms: String(roomsCount),
             });
             if (sourceFilter === 'bookaddis_direct' || sourceFilter === 'pms_synced') {
                 nestParams.set('inventory_source', sourceFilter);
@@ -73,17 +107,25 @@ export async function GET(request: Request) {
             const nestJson = await nestRes.json();
             const rawHotels = Array.isArray(nestJson?.hotels) ? nestJson.hotels : [];
             return rawHotels.map((h: any) => {
-                const discount = h.discountPercentage || 15;
                 const price = Number(h.price) || 0;
-                const originalPrice =
-                    h.originalPrice ||
-                    (price > 0 ? Math.round(price / (1 - discount / 100)) : undefined);
+                const realDiscount = Number(h.discountPercentage) > 0 ? Number(h.discountPercentage) : undefined;
+                const realOriginal =
+                    realDiscount && Number(h.originalPrice) > price
+                        ? Number(h.originalPrice)
+                        : undefined;
                 const badges = Array.isArray(h.badges) ? [...h.badges] : [];
                 if (!badges.includes('Direct Deal')) badges.push('Direct Deal');
                 return {
                     ...h,
-                    discountPercentage: discount,
-                    originalPrice,
+                    nightlyPrice:
+                        Number(h.nightly_price) > 0
+                            ? Number(h.nightly_price)
+                            : price > 0
+                                ? Math.round((price / (stayNights * roomsCount)) * 100) / 100
+                                : 0,
+                    nights: Number(h.nights) || stayNights,
+                    discountPercentage: realDiscount,
+                    originalPrice: realOriginal,
                     badges,
                 };
             });
@@ -98,20 +140,25 @@ export async function GET(request: Request) {
         inventorySourceFilter === 'bookaddis_direct' ||
         inventorySourceFilter === 'pms_synced'
     ) {
-        const rawHotels = await fetchBookaddisInventory(inventorySourceFilter);
-        const etbPerUsd = rawHotels.some(
-            (h: any) => String(h?.currency || '').toUpperCase() === 'USD',
-        )
-            ? await fetchEtbPerUsd()
-            : undefined;
-        const hotels = etbPerUsd
-            ? rawHotels.map((h: any) => convertRapidApiHotelToEtb(h, etbPerUsd))
-            : rawHotels;
+        const [rawHotels, etbPerUsd] = await Promise.all([
+            fetchBookaddisInventory(inventorySourceFilter),
+            fetchEtbPerUsd(),
+        ]);
+        const converted = rawHotels.map((h: any) => {
+            const c =
+                String(h?.currency || '').toUpperCase() === 'USD'
+                    ? convertRapidApiHotelToEtb(h, etbPerUsd)
+                    : h;
+            return applyVerifiedHotelRateOverride(c, null, stayNights, roomsCount, etbPerUsd);
+        });
+        const hotels = filterHotelsByEtbPrice(converted, minPrice, maxPrice);
         return NextResponse.json({
             hotels,
             total: hotels.length,
             hasNextPage: false,
             destId: urlDestId,
+            fx: { etbPerUsd, currency: 'ETB' },
+            nights: stayNights,
         });
     }
 
@@ -246,6 +293,14 @@ export async function GET(request: Request) {
             if (amenities.includes('cancellation')) categoriesFilterIds.push('free_cancellation::1');
         }
 
+        const etbPerUsd = await fetchEtbPerUsd();
+        const { minUsd: rapidMinUsd, maxUsd: rapidMaxUsd } = convertEtbPriceRangeToUsd(
+            minPrice,
+            maxPrice,
+            etbPerUsd,
+        );
+        const overridesPromise = fetchActiveRateOverrides();
+
         // 3. Search Hotels
         const buildSearchOptions = (args: {
             destId?: string | null;
@@ -275,8 +330,8 @@ export async function GET(request: Request) {
                         locale: 'en-gb',
                         filter_by_currency: currency,
                         ...(categoriesFilterIds.length > 0 && { categories_filter_ids: categoriesFilterIds.join(',') }),
-                        ...(minPrice && { price_min: minPrice }),
-                        ...(maxPrice && { price_max: maxPrice }),
+                        ...(rapidMinUsd && { price_min: rapidMinUsd }),
+                        ...(rapidMaxUsd && { price_max: rapidMaxUsd }),
                     },
                     headers: getApiHeaders(),
                 };
@@ -302,8 +357,8 @@ export async function GET(request: Request) {
                     filter_by_currency: currency,
                     include_adjacency: 'true',
                     ...(categoriesFilterIds.length > 0 && { categories_filter_ids: categoriesFilterIds.join(',') }),
-                    ...(minPrice && { price_min: minPrice }),
-                    ...(maxPrice && { price_max: maxPrice }),
+                    ...(rapidMinUsd && { price_min: rapidMinUsd }),
+                    ...(rapidMaxUsd && { price_max: rapidMaxUsd }),
                 },
                 headers: getApiHeaders(),
             };
@@ -375,15 +430,7 @@ export async function GET(request: Request) {
         ) as number;
 
         let hotels = results.map((item: any) => {
-            // ... mapping logic ...
-            // (Keeping existing mapping logic)
-            const priceBreakdown = item.priceBreakdown || item.composite_price_breakdown;
-            const grossAmount = priceBreakdown?.grossPrice?.value || priceBreakdown?.gross_amount_per_night?.value || item.min_total_price?.value || 0;
-            const strikethroughAmount = priceBreakdown?.strikethroughPrice?.value || priceBreakdown?.strikethrough_amount_per_night?.value;
-            const discountPercentage = strikethroughAmount
-                ? Math.round(((strikethroughAmount - grossAmount) / strikethroughAmount) * 100)
-                : 0;
-
+            const parsedPricing = extractRapidApiSearchPricing(item, stayNights, roomsCount);
             const badges = item.badges?.map((badge: any) => badge.text) || [];
             if (item.is_mobile_deal || item.isMobileDeal) badges.push('Mobile-only price');
 
@@ -409,11 +456,6 @@ export async function GET(request: Request) {
                 item.cancellation_policy ||
                 null;
 
-            const priceIncludesTaxes =
-                Boolean(priceBreakdown?.grossPrice?.value) ||
-                Boolean(priceBreakdown?.gross_amount_per_night?.value) ||
-                Boolean(item.price_breakdown?.all_inclusive_price);
-
             return {
                 id: (item.id || item.hotel_id)?.toString(),
                 name: item.name || item.hotel_name || 'Unknown Hotel',
@@ -421,9 +463,15 @@ export async function GET(request: Request) {
                 rating: item.reviewScore || item.review_score || 0,
                 reviews: item.reviewCount || item.review_nr || 0,
                 reviewWord: item.reviewScoreWord || item.review_score_word || '',
-                price: grossAmount,
-                originalPrice: strikethroughAmount || (grossAmount * 1.2),
-                discountPercentage: discountPercentage || 20,
+                price: parsedPricing.stayUsd,
+                nightlyPrice: usdToEtbDisplay(parsedPricing.nightlyUsd, etbPerUsd),
+                nights: stayNights,
+                originalPrice: parsedPricing.originalStayUsd,
+                discountPercentage: parsedPricing.discountPercentage,
+                excludedTaxes:
+                    parsedPricing.excludedTaxesUsd > 0
+                        ? usdToEtbDisplay(parsedPricing.excludedTaxesUsd, etbPerUsd)
+                        : undefined,
                 badges,
                 distance: item.distance_to_cc_formatted || (item.distance_to_cc ? `${item.distance_to_cc} km from centre` : 'Near centre'),
                 image,
@@ -433,7 +481,7 @@ export async function GET(request: Request) {
                 roomType: roomType || undefined,
                 paymentPolicy: paymentPolicy || undefined,
                 cancellationPolicy: cancellationPolicy || undefined,
-                priceIncludesTaxes: false,
+                priceIncludesTaxes: parsedPricing.priceIncludesTaxes,
                 currency: 'USD',
                 inventory_source: 'rapidapi' as const,
                 bookable: false,
@@ -547,8 +595,17 @@ export async function GET(request: Request) {
             hotels = hotels.filter((h: any) => h.inventory_source === 'rapidapi');
         }
 
-        const etbPerUsd = await fetchEtbPerUsd();
-        hotels = hotels.map((h: any) => convertRapidApiHotelToEtb(h, etbPerUsd));
+        const overridesMap = await overridesPromise;
+        hotels = hotels.map((h: any) =>
+            applyVerifiedHotelRateOverride(
+                convertRapidApiHotelToEtb(h, etbPerUsd),
+                overridesMap,
+                stayNights,
+                roomsCount,
+                etbPerUsd,
+            ),
+        );
+        hotels = filterHotelsByEtbPrice(hotels, minPrice, maxPrice);
 
         // The external API already handles pagination via page_number parameter
         // So hotels array should already contain just the hotels for this page
@@ -570,6 +627,7 @@ export async function GET(request: Request) {
             hasNextPage,
             destId,
             fx: { etbPerUsd, currency: 'ETB' },
+            nights: stayNights,
         });
 
     } catch (error: any) {

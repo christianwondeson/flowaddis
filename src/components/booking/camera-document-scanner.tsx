@@ -111,9 +111,45 @@ export const CameraDocumentScanner: React.FC<CameraDocumentScannerProps> = ({
     }
   }, []);
 
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+
+  const classifyCameraError = (err: unknown): string => {
+    const name =
+      err instanceof DOMException ||
+      (typeof err === 'object' && err !== null && 'name' in err)
+        ? String((err as { name?: unknown }).name || '')
+        : '';
+
+    if (
+      name === 'NotAllowedError' ||
+      name === 'PermissionDeniedError' ||
+      name === 'SecurityError'
+    ) {
+      return 'Camera permission was declined or blocked by the app WebView. Grant Camera access in your device settings (or ask the mobile app WebView to allow video capture), or use "Take Photo" / "Choose from Gallery" below.';
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return 'No camera hardware was detected on this device. Use "Choose from Gallery" below.';
+    }
+    if (
+      name === 'NotReadableError' ||
+      name === 'TrackStartError' ||
+      name === 'AbortError'
+    ) {
+      return 'Camera is locked by another app or WebView session. Close other camera apps or use "Take Photo" / "Choose from Gallery" below.';
+    }
+    return 'Live camera preview is unavailable in this browser. Use "Take Photo" or "Choose from Gallery" below.';
+  };
+
   const startCamera = useCallback(async () => {
     stopCamera();
     setCameraError(null);
+
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      setCameraError(
+        'Camera preview requires HTTPS in browsers and in-app WebViews. Use "Take Photo" or "Choose from Gallery" below.',
+      );
+      return;
+    }
 
     if (
       typeof navigator === 'undefined' ||
@@ -121,30 +157,56 @@ export const CameraDocumentScanner: React.FC<CameraDocumentScannerProps> = ({
       typeof navigator.mediaDevices.getUserMedia !== 'function'
     ) {
       setCameraError(
-        'Live camera preview is restricted in this browser. Use "Take Photo / Upload" below.',
+        'Live camera preview is restricted in this in-app browser. Use "Take Photo" or "Choose from Gallery" below.',
       );
       return;
     }
 
     setCameraStarting(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: 'environment' },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-        },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+          audio: false,
+        });
+      } catch (constraintErr) {
+        const errName =
+          typeof constraintErr === 'object' &&
+          constraintErr !== null &&
+          'name' in constraintErr
+            ? String((constraintErr as { name?: unknown }).name || '')
+            : '';
+        if (
+          errName === 'OverconstrainedError' ||
+          errName === 'ConstraintNotSatisfiedError'
+        ) {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: 'environment' },
+              audio: false,
+            });
+          } catch {
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: true,
+              audio: false,
+            });
+          }
+        } else {
+          throw constraintErr;
+        }
+      }
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play().catch(() => undefined);
       }
-    } catch {
-      setCameraError(
-        'Camera permission was declined or unavailable. Use "Take Photo / Upload" below.',
-      );
+    } catch (err) {
+      setCameraError(classifyCameraError(err));
     } finally {
       setCameraStarting(false);
     }
@@ -386,15 +448,32 @@ export const CameraDocumentScanner: React.FC<CameraDocumentScannerProps> = ({
                       onChange={handleFileChange}
                       className="hidden"
                     />
-                    <button
-                      type="button"
-                      disabled={processing}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-semibold text-xs flex items-center justify-center gap-2 hover:bg-slate-100 disabled:opacity-50"
-                    >
-                      <ImagePlus className="h-4 w-4" />
-                      Take Photo / Upload Image
-                    </button>
+                    <input
+                      ref={galleryInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleFileChange}
+                      className="hidden"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={processing}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-semibold text-xs flex items-center justify-center gap-2 hover:bg-slate-100 disabled:opacity-50"
+                      >
+                        Take Photo
+                      </button>
+                      <button
+                        type="button"
+                        disabled={processing}
+                        onClick={() => galleryInputRef.current?.click()}
+                        className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-semibold text-xs flex items-center justify-center gap-2 hover:bg-slate-100 disabled:opacity-50"
+                      >
+                        <ImagePlus className="h-4 w-4" />
+                        Choose from Gallery
+                      </button>
+                    </div>
                   </div>
                 </>
               ) : identityResult ? (
